@@ -80,7 +80,8 @@ def fig_matrix_reversal():
     cols = [C_SHORT, C_MID, C_LONG]
     # 実在の物理のシード 0（系譜 9-246）。短腕は Bug 72 の門を直した取り直し（9-271）
     runs_r = ['tripo_pj_short_phys_cg', 'tripo_pj_mid_phys', 'tripo_pj_long_phys']
-    runs_p = ['tripo_pjp_short_phys_cg', 'tripo_pjp_mid_phys', 'tripo_pjp_long_phys']
+    # 押しの中腕・長腕は Bug 106・107 を直した物理の取り直し（系譜 9-351 の `_vp`）。短腕は箱に触れず直しが効かないので元の run
+    runs_p = ['tripo_pjp_short_phys_cg', 'tripo_pjp_mid_phys_vp', 'tripo_pjp_long_phys_vp']
     best_r = [running_best(curve(r)[1])[-1] for r in runs_r]
     best_p = [running_best(curve(r)[1])[-1] for r in runs_p]
 
@@ -138,6 +139,93 @@ def fig_matrix_reversal():
     fig.savefig(os.path.join(OUT, 'matrix_reversal.png'))
     plt.close(fig)
     return 'matrix_reversal.png'
+
+
+# ── 図1 の帯版（2026-11-25 試作。旧 matrix_reversal.png は before として残す） ──────────
+def fig_matrix_bands():
+    """図 4.3（11-26 に 4.2 から繰り下げ）を、本文の主張（3 シードの範囲が重ならない）と同じ量で描く。
+
+    旧図はシード 0 の棒だけで、本文の根拠（3 シードの範囲）を見せていなかった。
+    各シードの最良エピソード報酬を点で、シード間の最小〜最大を帯で描く（11-25: すき間の矢印は外した。ユーザー「書かなくていい」）。
+    順位の入れ替わりのパネルは旧図と同じ（順位は帯の上下で決める）。
+    """
+    names = ['短腕', '中腕', '長腕']
+    reach = [['tripo_pj_short_phys_cg'],
+             ['tripo_pj_mid_phys', 'tripo_pj_mid_phys_s2_ws', 'tripo_pj_mid_phys_s3'],
+             ['tripo_pj_long_phys', 'tripo_pj_long_phys_s2_ws', 'tripo_pj_long_phys_s3']]
+    # 押しの中腕・長腕は Bug 106・107 を直した物理の取り直し（系譜 9-351 の `_vp`）。短腕は箱に触れず直しが効かないので元の run
+    push = [['tripo_pjp_short_phys_cg'],
+            ['tripo_pjp_mid_phys_vp', 'tripo_pjp_mid_phys_s2_ws_vp', 'tripo_pjp_mid_phys_s3_vp'],
+            ['tripo_pjp_long_phys_vp', 'tripo_pjp_long_phys_s2_ws_vp', 'tripo_pjp_long_phys_s3_vp']]
+    cols = [C_SHORT, C_MID, C_LONG]
+    vals_r = [[running_best(curve(r)[1])[-1] for r in rs] for rs in reach]
+    vals_p = [[running_best(curve(r)[1])[-1] for r in rs] for rs in push]
+    for task, vv in (('Reach', vals_r), ('Pusher', vals_p)):
+        print(f'[matrix_bands] {task}: ' + ' / '.join(f'{n} ' + ' '.join(f'{v:.2f}' for v in x) for n, x in zip(names, vv)))
+
+    fig = plt.figure(figsize=(9.6, 3.9))
+    gs = fig.add_gridspec(1, 3, width_ratios=[1.15, 1.15, 0.85], wspace=0.50)
+    ranks = []
+    # 短腕（1 シード）は帯を作れないので、点に何が起きたかを書く（目視記録: 押しの短腕は箱に近づかず 5 話とも 0.00 m）
+    notes = ['目標に届かない', '箱に届かず動かせない']
+    for k, (vv, title) in enumerate([(vals_r, 'Reach（目標へ到達する）'), (vals_p, 'Pusher（対象を押し出す）')]):
+        ax = fig.add_subplot(gs[k])
+        ypos = np.arange(3)[::-1]                       # 短腕を上に置く
+        lo = [min(x) for x in vv]
+        hi = [max(x) for x in vv]
+        # 横軸は線形で、中腕と長腕（3 シードの帯で比べる 2 つ）が収まる範囲。短腕が外れたら端に値を書く
+        span = max(hi[1:]) - min(lo[1:])
+        xmin = min(min(lo[1:]) - 0.18 * span, -0.04 * span if min(lo[1:]) > 0 else min(lo[1:]) - 0.18 * span)
+        xmax = max(max(hi[1:]) + 0.18 * span, 0 if max(hi[1:]) < 0 else max(hi[1:]) + 0.18 * span)
+        for i in range(3):
+            if len(vv[i]) > 1:
+                ax.barh(ypos[i], hi[i] - lo[i], left=lo[i], height=0.40, color=cols[i], alpha=0.22,
+                        edgecolor=cols[i], lw=1.2, zorder=2)
+                above = ypos[i] >= 1                    # 中腕は帯の上、長腕は帯の下に書く（間を空ける）
+                # 帯が右の枠の近くにあるとき（Reach の中腕）は、文字が枠にかからないよう帯の右端で右寄せにする
+                near_right = (lo[i] + hi[i]) / 2 > xmax - 0.2 * (xmax - xmin)
+                ax.text(hi[i] if near_right else (lo[i] + hi[i]) / 2, ypos[i] + (0.30 if above else -0.30),
+                        f'[{lo[i]:.2f}, {hi[i]:.2f}]',
+                        ha='right' if near_right else 'center', va='bottom' if above else 'top',
+                        fontsize=9.5, color=cols[i])
+            inside = [v for v in vv[i] if xmin <= v <= xmax]
+            ax.scatter(inside, [ypos[i]] * len(inside), s=46, color=cols[i], edgecolor='white', lw=1.2, zorder=4)
+            for v in vv[i]:
+                if v < xmin:
+                    ax.annotate(f'◀ {v:.2f}（軸の外）\n{notes[k]}', (xmin, ypos[i]), xytext=(4, 0), textcoords='offset points',
+                                ha='left', va='center', fontsize=10, color=cols[i])
+                elif len(vv[i]) == 1:
+                    ax.annotate(f'{v:.2f}\n{notes[k]}', (v, ypos[i]), xytext=(9, 0), textcoords='offset points',
+                                ha='left', va='center', fontsize=10, color=cols[i])
+        ax.set_yticks(ypos)
+        ax.set_yticklabels([f'{n}\n（{len(x)} シード）' for n, x in zip(names, vv)] if k == 0 else [''] * 3, fontsize=10.5)
+        ax.set_xlim(xmin, xmax)
+        if xmin < 0 < xmax:
+            ax.axvline(0, color='#555', lw=0.9, zorder=1)
+        ax.set_title(title, fontsize=13, pad=8)
+        ax.set_xlabel('最良エピソード報酬（右ほど良い）', fontsize=11.5)
+        ax.set_ylim(-0.7, 2.7)
+        ax.grid(axis='y', alpha=0)
+        order = sorted(range(3), key=lambda i: (lo[i], hi[i]), reverse=True)
+        ranks.append({i: r + 1 for r, i in enumerate(order)})
+
+    ax = fig.add_subplot(gs[2])
+    for i, lab in enumerate(names):
+        ax.plot([0, 1], [ranks[0][i], ranks[1][i]], '-o', color=cols[i], lw=3.0, ms=10, zorder=3)
+        ax.annotate(lab, (1, ranks[1][i]), xytext=(11, 0), textcoords='offset points',
+                    ha='left', va='center', fontsize=12, color=cols[i])
+    ax.set_xlim(-0.18, 1.62)
+    ax.set_xticks([0, 1])
+    ax.set_xticklabels(['Reach', 'Pusher'], fontsize=12)
+    ax.set_ylim(3.5, 0.5)
+    ax.set_yticks([1, 2, 3])
+    ax.set_yticklabels(['1 位', '2 位', '3 位'], fontsize=11.5)
+    ax.set_title('順位の入れ替わり', fontsize=13, pad=8)
+    ax.grid(axis='x', alpha=0)
+
+    fig.savefig(os.path.join(OUT, 'matrix_bands.png'))
+    plt.close(fig)
+    return 'matrix_bands.png'
 
 
 # ── 図2: 転用成分の分解（4.3.4.1） ────────────────────────────────────────────
@@ -232,8 +320,8 @@ def fig_diagnosis_validation():
 
 # ── 図4: タスク別の収束形態の分離（4.4.2） ───────────────────────────────────
 def fig_task_separation():
-    # ②台帳（第4章 表4.5）の確定値。morph dump 由来で①原本には無いため転記。
-    # 値を直すときは第4章 表4.5 と 形態比較.md を同時に直すこと。
+    # ⛔ 旧い物理の rrbot の値（撤回、系譜 9-246）。修論からは外した図（削除・圧縮記録の旧 図 4.2）で、
+    #   今の第4章 表4.5（縦型 4 関節）とは別物。転記元の形態比較.md は 2026-11-25 に消した（git 履歴にある）。
     pts = [  # (ラベル, 総リーチ m, 肩ギア, 肘ギア, タスク)
         ('L1',     0.905, 20,  207, 'Reach'),
         ('L1_s2',  1.103, 20,  20,  'Reach'),
@@ -481,7 +569,9 @@ def fig_arm_forms():
     ratios = [sketch.width / sketch.height, m1.width / m1.height, 0.40]
     fig, ax = plt.subplots(1, 3, figsize=(7.4, right.height / 200), gridspec_kw={'width_ratios': ratios})
     # 題は枠の幅に収まる長さで折る（11-19、ユーザー「（横から）という文字が (b) まで伸びている」）
-    for a, im, t in ((ax[0], sketch, '(a) 手描きスケッチ'), (ax[1], m1, '(b) M1 の出力\n（Gemini）')):
+    # (a) だけ題が 1 行だと、題と絵が (b)〜(d) より下にずれる（11-26、ユーザー「(a)と(b)~(d)の高さ位置がズレている」）。題はすべて 2 行にそろえる。
+    # (b) は「M1」と書かない（予備審査論文は工程を ①〜④ の段の名前で呼び、M 番号を使わない。11-26 ユーザー）
+    for a, im, t in ((ax[0], sketch, '(a) 手描き\nスケッチ'), (ax[1], m1, '(b) 画像整形の\n出力（Gemini）')):
         a.imshow(im); a.set_axis_off(); a.set_title(t, fontsize=11 * FS)
     a = ax[2]
     a.scatter(V[idx, k], V[idx, 2], c=C[idx], s=0.25)
@@ -516,6 +606,16 @@ def fig_r4_settle():
     def ws(r):
         return r + '_ws' if r.endswith('_s2') and os.path.isdir(os.path.join(RUN, r + '_ws')) else r
 
+    def vp(r):
+        """押しと縦型は Bug 106・107 を直した物理の取り直し（系譜 9-351 の `_vp`）に替える。短腕は箱に触れないので元の run"""
+        if r.startswith(('tripo_pjp_', 'tripo_pjdp_', 'e2e_a1v_')) and 'short' not in r \
+                and os.path.isdir(os.path.join(RUN, r + '_vp')):
+            return r + '_vp'
+        return r
+
+    def m(runs):
+        return [vp(ws(r)) for r in runs]
+
     def settle(runs):
         ep, _, _, _, _, _ = rs.settle_epoch(runs, runs)
         return ep
@@ -526,30 +626,32 @@ def fig_r4_settle():
         last = max(set(a) & set(b))
         return (a[e] > b[e]) != (a[last] > b[last])
 
-    # 形が違う対（コホート B）: (行の名前, seed 0 の対, seed 1 の対, seed 2 の対)
+    # 形が違う対（コホート B）: (行の名前, seed 0 の対, seed 1 の対, 較正に使っていない対の並び)
+    #   押しの配分は seed 2〜4（*_s3・_s4・_s5）を持つ（系譜 9-351 の 57-8 の記録）
     B = [('到達: 中腕 対 長腕', ('tripo_pj_mid_phys', 'tripo_pj_long_phys'),
-          ('tripo_pj_mid_phys_s2', 'tripo_pj_long_phys_s2'), ('tripo_pj_mid_phys_s3', 'tripo_pj_long_phys_s3')),
+          ('tripo_pj_mid_phys_s2', 'tripo_pj_long_phys_s2'), [('tripo_pj_mid_phys_s3', 'tripo_pj_long_phys_s3')]),
          ('押し: 長腕 対 中腕', ('tripo_pjp_long_phys', 'tripo_pjp_mid_phys'),
-          ('tripo_pjp_long_phys_s2', 'tripo_pjp_mid_phys_s2'), ('tripo_pjp_long_phys_s3', 'tripo_pjp_mid_phys_s3')),
+          ('tripo_pjp_long_phys_s2', 'tripo_pjp_mid_phys_s2'), [('tripo_pjp_long_phys_s3', 'tripo_pjp_mid_phys_s3')]),
          ('到達: 根元重 対 先端重', ('tripo_pjd_prox_phys', 'tripo_pjd_dist_phys_cg'),
-          ('tripo_pjd_prox_phys_s2', 'tripo_pjd_dist_phys_cg_s2'), ('tripo_pjd_prox_phys_s3', 'tripo_pjd_dist_phys_cg_s3')),
+          ('tripo_pjd_prox_phys_s2', 'tripo_pjd_dist_phys_cg_s2'), [('tripo_pjd_prox_phys_s3', 'tripo_pjd_dist_phys_cg_s3')]),
          ('押し: 根元重 対 先端重', ('tripo_pjdp_prox_phys', 'tripo_pjdp_dist_phys_cg'),
-          ('tripo_pjdp_prox_phys_s2', 'tripo_pjdp_dist_phys_s2'), ('tripo_pjdp_prox_phys_s3', 'tripo_pjdp_dist_phys_cg_s3')),
+          ('tripo_pjdp_prox_phys_s2', 'tripo_pjdp_dist_phys_s2'),
+          [('tripo_pjdp_prox_phys_s3', 'tripo_pjdp_dist_phys_cg_s3'), ('tripo_pjdp_prox_phys_s4', 'tripo_pjdp_dist_phys_cg_s4'),
+           ('tripo_pjdp_prox_phys_s5', 'tripo_pjdp_dist_phys_cg_s5')]),
          ('到達: A1 可動 対 関節 3 固定', ('e2e_a1_reach_phys', 'e2e_a1_fix3_reach_phys'),
-          ('e2e_a1_reach_phys_s2', 'e2e_a1_fix3_reach_phys_s2'), ('e2e_a1_reach_phys_s3', 'e2e_a1_fix3_reach_phys_s3'))]
+          ('e2e_a1_reach_phys_s2', 'e2e_a1_fix3_reach_phys_s2'), [('e2e_a1_reach_phys_s3', 'e2e_a1_fix3_reach_phys_s3')])]
     SHORT = [('tripo_pj_long_phys', 'tripo_pj_short_phys_cg'), ('tripo_pj_mid_phys', 'tripo_pj_short_phys_cg'),
              ('tripo_pjp_long_phys', 'tripo_pjp_short_phys_cg'), ('tripo_pjp_mid_phys', 'tripo_pjp_short_phys_cg'),
              ('tripo_pjr199_phys', 'tripo_pj_short_phys_cg')]
     # 乱数だけ違う組（コホート A）: rank_settle の COHORTS のうち名前が「A」で始まるもの（seed 1 は *_s2_ws）
-    A = [[ws(r) for r in runs] for runs, _, name in rs.COHORTS if name.startswith('A')]
+    A = [m(runs) for runs, _, name in rs.COHORTS if name.startswith('A')]
 
     rows = []   # (名前, [(エポック, 印の種類, 第30で逆か)])
-    for name, p0, p1, p2 in B:
-        pts = [(settle(list(p0)), 'cal', wrong_at(p0)),
-               (settle([ws(r) for r in p1]), 'cal', wrong_at([ws(r) for r in p1])),
-               (settle(list(p2)), 'held', wrong_at(p2))]
+    for name, p0, p1, held in B:
+        pts = [(settle(m(p0)), 'cal', wrong_at(m(p0))), (settle(m(p1)), 'cal', wrong_at(m(p1)))]
+        pts += [(settle(m(p)), 'held', wrong_at(m(p))) for p in held]
         rows.append((name, pts))
-    rows.append(('短腕との対（5 対、seed 0）', [(settle(list(p)), 'cal', wrong_at(p)) for p in SHORT]))
+    rows.append(('短腕との対（5 対、seed 0）', [(settle(m(p)), 'cal', wrong_at(m(p))) for p in SHORT]))
     rows.append((f'乱数だけ違う組（{len(A)} 組）', [(settle(r), 'rand', False) for r in A]))
     for name, pts in rows:
         print(f'[r4] {name}: ' + ', '.join(f'{e}{"（第30で逆）" if w else ""}' for e, _, w in pts))
@@ -581,7 +683,7 @@ def fig_r4_settle():
     ax.set_ylim(ys[-1] - 0.6, ys[0] + 0.9)
     ax.set_xlabel('確定エポック（以降、最終順位から一度も外れない最小のエポック、対数軸）')
     hs = [plt.Line2D([], [], ls='', marker='o', ms=7, mfc=C_MID, mec='#1d5f8c', label='形が違う対（較正に使った seed 0・1）'),
-          plt.Line2D([], [], ls='', marker='D', ms=7.5, mfc='white', mec='#c0392b', mew=1.8, label='形が違う対（較正に使っていない seed 2）'),
+          plt.Line2D([], [], ls='', marker='D', ms=7.5, mfc='white', mec='#c0392b', mew=1.8, label='形が違う対（較正に使っていない seed 2〜4）'),
           plt.Line2D([], [], ls='', marker='o', ms=6.5, mfc='#bbbbbb', mec='#777777', label='乱数だけ違う組（同じ形・別の seed）')]
     ax.legend(handles=hs, loc='upper center', bbox_to_anchor=(0.5, -0.17), ncol=2, fontsize=9.5, frameon=False)
     fig.tight_layout()
@@ -677,19 +779,22 @@ def fig_learning_curves():
     push_ok, push_st, _ = j57.ready([n + '_vp' for n in sorted(j57.ALL_SRCS)], seen)
     S = lambda base, *suf: [base + s for s in suf]  # noqa: E731
     V = lambda names: [n + '_vp' for n in names]  # noqa: E731
-    panels = [  # (題, 取り直しか, [(形の名前, 色, runs)])
-        ('到達: 中腕 対 長腕（3 シード）', False,
+    panels = [  # (題, 取り直しか, [(形の名前, 色, runs)])。シード数は凡例に書く
+        ('到達: 中腕 対 長腕', False,
          [('中腕', C_MID, S('tripo_pj_mid_phys', '', '_s2_ws', '_s3')),
           ('長腕', C_LONG, S('tripo_pj_long_phys', '', '_s2_ws', '_s3'))]),
-        ('押し: 中腕 対 長腕（3 シード）', True,
+        ('押し: 中腕 対 長腕', True,
          [('中腕', C_MID, V(j57.MID)), ('長腕', C_LONG, V(j57.LONG))]),
-        ('押し: 根元重 対 先端重（5 シード）', True,
+        ('押し: 根元重 対 先端重', True,
          [('根元重', C_PROX, V(j57.PROX)), ('先端重', C_DIST, V(j57.DIST))]),
     ]
-    fig, axes = plt.subplots(1, 3, figsize=(13.2, 4.3))
+    # 2026-11-25: 13.2 in では版面（6.30 in）で文字が約 5 pt になったので 9.0 in に縮め、文字を上げた
+    #   （刷り上がりで 8 pt 以上。予備審査論文の最終確認チェックリスト 20-2 の「図の文字は 8〜9 pt」）
+    fig, axes = plt.subplots(1, 3, figsize=(9.0, 3.7))
     for ax, (title, retake, groups) in zip(axes, panels):
-        ax.set_title(title, fontsize=12.5, pad=8)
-        ax.set_xlabel('エポック')
+        ax.set_title(title, fontsize=13, pad=6)
+        ax.set_xlabel('エポック', fontsize=12)
+        ax.tick_params(labelsize=11.5)
         if retake and not push_ok:
             ax.text(0.5, 0.5, f'読み 57 の判定の後に描く\n（{push_st}）', transform=ax.transAxes,
                     ha='center', va='center', fontsize=11, color='#777777')
@@ -712,22 +817,221 @@ def fig_learning_curves():
             print(f'[curves] {title} {name}: 第 30 エポック {ys[:, 30].min():.2f}〜{ys[:, 30].max():.2f}・'
                   f'第 {last} エポック {ys[:, -1].min():.2f}〜{ys[:, -1].max():.2f}')
         ax.axvline(30, color='k', ls='--', lw=1.0)
-        ax.text(31.5, 0.04, '第 30 エポック', transform=ax.get_xaxis_transform(), fontsize=9.5)
+        # 「30」は文字で置くと曲線か凡例に重なるので、横軸の目盛りに入れる（下の set_xticks）
         ax.set_yscale('symlog', linthresh=1)
         # 縦軸はデータの範囲に合わせる（到達は全部負なので、正の側を空けない）。目盛りは 10^n でなく素の数で書く
         lo, hi = ax.dataLim.y0, ax.dataLim.y1
         ax.set_ylim(lo * 1.4 if lo < 0 else -1, hi * 0.6 if hi < -1 else hi * 1.6 + 1)
         ax.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f'{v:g}'))
         ax.set_xlim(0, 200)
-        ax.legend(loc='lower right', fontsize=10, frameon=False)
-    axes[0].set_ylabel('そのエポックまでの最良エピソード報酬\n（上ほど良い、0 付近を線形にした対数軸）', fontsize=10.5)
-    fig.tight_layout(w_pad=2.2)
+        ax.set_xticks([0, 30, 100, 200])
+        ax.legend(loc='lower right', fontsize=11.5, frameon=False, handlelength=1.2, borderaxespad=0.2)
+    axes[0].set_ylabel('その時点までの最良エピソード報酬', fontsize=12)
+    fig.tight_layout(w_pad=0.8)
     fig.savefig(os.path.join(OUT, 'learning_curves.png'))
     plt.close(fig)
     return 'learning_curves.png'
 
 
-FIGS = {'matrix': fig_matrix_reversal,
+# ── 報酬の帯の幅と、収束した設計変数の seed 間の幅（2026-11-25、系譜 9-357・9-358。スライド・想定問答 Q85 用で修論には載せない） ──
+def _var_spread_morph(run):
+    """best の再生（trace/arm_trace.npz）から ギア比・半径・後方延長（関節 1〜3）を出す。後方延長はカプセルの始点の x の負の分で近似。"""
+    z = np.load(os.path.join(ROOT, 'single_run', run, 'trace', 'arm_trace.npz'), allow_pickle=True)
+    g = np.array(z['ep_gear'][0], float)[1:4]
+    r = np.array(z['ep_geom'][0], float)[1:4]
+    e = np.clip(-np.array(z['ep_cap'][0], float)[1:4, 0], 0, None)
+    raw = np.concatenate([g, r, e])
+    norm = np.concatenate([(g - 20) / 130, (r - 0.03) / 0.07, e / 0.2])
+    return raw, norm
+
+
+def fig_var_spread():
+    """左に報酬（best、3 seed の点と最小〜最大の帯）、右に設計変数 9 個の 3 seed の位置（探索範囲を下限〜上限にそろえる）。
+    結果の幅と変数の幅が対応しないこと（9-357）、到達の中腕の関節 1 は差し替えると両向きで下がること（9-358）を見せる。"""
+    CONDS = [
+        ('到達・中腕', ['tripo_pj_mid_phys', 'tripo_pj_mid_phys_s2_ws', 'tripo_pj_mid_phys_s3']),
+        ('到達・長腕', ['tripo_pj_long_phys', 'tripo_pj_long_phys_s2_ws', 'tripo_pj_long_phys_s3']),
+        ('押し・中腕', ['tripo_pjp_mid_phys_vp', 'tripo_pjp_mid_phys_s2_ws_vp', 'tripo_pjp_mid_phys_s3_vp']),
+        ('押し・長腕', ['tripo_pjp_long_phys_vp', 'tripo_pjp_long_phys_s2_ws_vp', 'tripo_pjp_long_phys_s3_vp']),
+    ]
+    SEED_C = ['#0072B2', '#D55E00', '#009E73']
+    SEED_M = ['o', 's', '^']
+    VARS = ['関節1', '関節2', '関節3'] * 3
+    GROUPS = [('ギア比\n20〜150 N·m', 20, 150), ('半径（太さ）\n0.03〜0.10 m', 0.03, 0.10), ('後方延長（近似）\n0〜0.2 m', 0.0, 0.2)]
+    morph = _var_spread_morph
+    fig = plt.figure(figsize=(11.5, 11.0))
+    gs = fig.add_gridspec(4, 2, width_ratios=[1.0, 2.5], wspace=0.18, hspace=0.95)
+    rew = {}
+    for k, (name, runs) in enumerate(CONDS):
+        rew[name] = [running_best(curve(r)[1])[-1] for r in runs]
+    xl = {}
+    for t in ('到達', '押し'):
+        v = sum([rew[n] for n in rew if n.startswith(t)], [])
+        pad = 0.12 * (max(v) - min(v))
+        xl[t] = (min(v) - pad, max(v) + pad)
+
+    for k, (name, runs) in enumerate(CONDS):
+        # 左: 報酬（best）。同じタスクの中腕と長腕は同じ横軸
+        ax = fig.add_subplot(gs[k, 0])
+        v = rew[name]
+        ax.axvspan(min(v), max(v), color='0.5', alpha=0.18, lw=0)
+        for s, x in enumerate(v):
+            ax.plot(x, 0.35 - 0.35 * s, SEED_M[s], color=SEED_C[s], ms=9, mec='white', mew=1.0, zorder=3)  # 重なる値が見えるよう seed ごとに縦をずらす
+        ax.set_xlim(*xl[name[:2]])
+        ax.set_ylim(-1, 1)
+        ax.set_yticks([])
+        ax.grid(axis='y', visible=False)
+        ax.set_title(f'{name}　報酬（best）', loc='left', fontsize=11, fontweight='bold')
+        ax.text(0.98, 0.80, f'幅 {max(v) - min(v):.2f}', transform=ax.transAxes, ha='right', fontsize=10, color='0.25')
+        if name == '押し・長腕':
+            ax.annotate('50 話の中央は 17.42\n（5 話だけ箱が 4〜19 m 滑る）', xy=(v[0], 0.35), xytext=(v[0] - 1, -0.76),
+                        ha='right', va='center', fontsize=8.5, color='0.3',
+                        arrowprops=dict(arrowstyle='-', color='0.5', lw=0.8))
+        # 右: 設計変数（探索範囲を 0〜1 にそろえた位置）
+        ax2 = fig.add_subplot(gs[k, 1])
+        data = [morph(r) for r in runs]
+        norm = np.array([d[1] for d in data])
+        raw = np.array([d[0] for d in data])
+        for j in range(9):
+            xj = j + (j // 3) * 0.6
+            lo, hi = norm[:, j].min(), norm[:, j].max()
+            ax2.plot([xj, xj], [lo, hi], color='0.55', lw=5, alpha=0.35, solid_capstyle='round', zorder=1)
+            for s in range(3):
+                ax2.plot(xj + (s - 1) * 0.16, norm[s, j], SEED_M[s], color=SEED_C[s], ms=7, mec='white', mew=0.8, zorder=3)
+            if hi - lo >= 0.45:
+                ax2.text(xj, 1.13, f'{(hi - lo) * 100:.0f} %', ha='center', fontsize=8.5, color='0.2', fontweight='bold')
+        ax2.set_ylim(-0.08, 1.25)
+        ax2.set_yticks([0, 1])
+        ax2.set_yticklabels(['下限', '上限'], fontsize=9)
+        ticks = [j + (j // 3) * 0.6 for j in range(9)]
+        ax2.set_xticks(ticks)
+        ax2.set_xticklabels(VARS, fontsize=9)  # どの行でも列の意味が分かるよう、関節名と変数名を全行に付ける
+        for g, (lab, _, _) in enumerate(GROUPS):
+            ax2.text(g * 3.6 + 1, -0.27, lab.split('\n')[0], ha='center', va='top', fontsize=9.5, fontweight='bold', color='0.25',
+                     transform=ax2.get_xaxis_transform())
+        ax2.set_xlim(-0.6, ticks[-1] + 0.6)
+        ax2.grid(axis='x', visible=False)
+        for g in range(1, 3):
+            ax2.axvline(g * 3.6 - 0.9, color='0.8', lw=0.8)
+        if k == 0:
+            for g, (lab, _, _) in enumerate(GROUPS):
+                ax2.text(g * 3.6 + 1, 1.55, lab, ha='center', va='bottom', fontsize=9.5)
+            ax2.set_title('設計変数（3 seed の収束値。縦軸は探索範囲の中の位置）', loc='left', fontsize=11, fontweight='bold', pad=46)
+        if name == '到達・中腕':
+            ax2.annotate('差し替えると両向きで\n報酬が下がる（9-358）', xy=(0, 0.5), xytext=(0.45, 0.62),
+                         fontsize=8.5, color='0.3', va='center',
+                         arrowprops=dict(arrowstyle='-', color='0.5', lw=0.8))
+
+    handles = [plt.Line2D([], [], marker=SEED_M[s], color=SEED_C[s], ls='', ms=8, label=f'seed {s}') for s in range(3)]
+    fig.legend(handles=handles, loc='lower center', ncol=3, frameon=False, bbox_to_anchor=(0.5, -0.01))
+    fig.text(0.5, -0.04, '灰色の帯・棒 ＝ 3 seed の最小〜最大。% は探索範囲に対する幅（45 % 以上だけ表示）。'
+             '後方延長はカプセルの始点の x から出した近似。リンクの長さは設計変数ではない（スケッチで決まる）。',
+             ha='center', fontsize=8.5, color='0.35')
+    
+    out = os.path.join(os.path.dirname(OUT), 'スライド用', 'var_spread.png')
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    fig.savefig(out)
+    plt.close(fig)
+    return out
+
+
+
+def fig_r1r2_dots():
+    """修論 4.4.1・4.4.2 の図: 形態最適化の効果（R1）と、タスクによる収束形態（R2）のドットプロット（2026-11-26、ユーザー「ドットプロットという名前があるなら入れよう」）。
+
+    点は各シード、帯はシード間の最小〜最大（図 4.3 の帯版と同じ描き方。Cleveland のドットプロット）。
+    値は系譜 9-351 の読み 57-1・57-5 の表から写す（ここで新しい値を計算しない）。
+    (a) R1: 押し・中腕の最良エピソード報酬（形態を最適化 対 凍結、各 3 シード）
+    (b)(c) R2: 縦型 4 関節アームの収束形態（到達 対 押し、各 5 シード）のリンク長の合計と、第 4 関節のギア比
+    """
+    C1, C2 = '#2a78d6', '#eb6834'
+    panels = [
+        ('(a) 形態最適化の効果（押し）', '最良エピソード報酬（右ほど良い）',
+         [('形態を最適化', [8.63, 8.38, 8.46], C1), ('形態を凍結', [6.03, 5.93, 5.79], C2)]),
+        ('(b) 総リーチ', '総リーチ [m]',
+         [('到達', [1.066, 1.145, 1.831, 1.158, 1.158], C1), ('押し', [1.750, 1.688, 2.822, 3.112, 2.842], C2)]),
+        ('(c) 第 4 関節のギア比', 'ギア比 [N·m]',
+         [('到達', [140.0, 117.2, 103.3, 40.0, 41.8], C1), ('押し', [148.5, 149.9, 115.2, 148.1, 150.0], C2)]),
+    ]
+    # 紙面の字を 8 pt 以上に（チェックリスト 8: 紙面の pt ＝ 図中の pt × 6.3 ÷ 図の幅〔インチ〕）。幅 8.4 で 11 pt → 8.3 pt
+    fs0 = plt.rcParams['font.size']
+    plt.rcParams['font.size'] = 11
+    fig, axs = plt.subplots(1, 3, figsize=(8.4, 2.9))
+    for ax, (title, xlabel, rows) in zip(axs, panels):
+        allv = [v for _, vv, _ in rows for v in vv]
+        span = max(allv) - min(allv)
+        xmin, xmax = min(allv) - 0.15 * span, max(allv) + 0.15 * span
+        for k, (lab, vv, c) in enumerate(rows):
+            y = 1 - k
+            lo, hi = min(vv), max(vv)
+            ax.barh(y, hi - lo, left=lo, height=0.40, color=c, alpha=0.22, edgecolor=c, lw=1.2, zorder=2)
+            ax.scatter(vv, [y] * len(vv), s=46, color=c, edgecolor='white', lw=1.2, zorder=4)
+            nd = 2 if title.startswith('(a)') else 3 if title.startswith('(b)') else 1   # 表 4.5・本文と同じ桁
+            # 帯が枠の端に近いときは、数字を帯の端にそろえて枠の内側に置く（枠の線をまたがせない）
+            mid = (lo + hi) / 2
+            if mid > xmax - 0.3 * (xmax - xmin):
+                tx, ha = hi, 'right'
+            elif mid < xmin + 0.3 * (xmax - xmin):
+                tx, ha = lo, 'left'
+            else:
+                tx, ha = mid, 'center'
+            ax.text(tx, y + (0.30 if k == 0 else -0.30), f'[{lo:.{nd}f}, {hi:.{nd}f}]', ha=ha,
+                    va='bottom' if k == 0 else 'top', fontsize=11, color=c)
+        ax.set_yticks([1, 0])
+        ax.set_yticklabels([f'{lab}\n（{len(vv)} シード）' for lab, vv, _ in rows], fontsize=11)
+        ax.set_xlim(xmin, xmax)
+        ax.set_ylim(-0.8, 1.8)
+        ax.set_title(title, fontsize=11.5, pad=8)
+        ax.set_xlabel(xlabel, fontsize=11)
+        ax.grid(axis='y', alpha=0)
+    fig.tight_layout(w_pad=2.0)
+    fig.savefig(os.path.join(OUT, 'r1r2_dots.png'), dpi=200, bbox_inches='tight')
+    plt.close(fig)
+    plt.rcParams['font.size'] = fs0
+    return 'r1r2_dots.png'
+
+
+def fig_a3_fail():
+    """修論 4.6.1 の図: 斜め上方から描いた手描きスケッチ（A3）でモデル生成が止まる例（2026-11-26、ユーザー「失敗図が修論にないならいれよう」）。
+
+    (a) 手描きスケッチ `data/test/A3/sketch/A3_hand.webp`、(b) 画像整形の出力 `A3_m1.jpeg`、
+    (c)(d) 同じ入力から 2 回生成したメッシュ `data/test/A3/3D/A3.glb`・`A3_2.glb` を横から見たもの（図 4.1 (c) と同じ座標変換）。
+    腕が水平に倒れて生成され、関節マーカー（マゼンタ）がほぼ同じ高さに並ぶため、関節の高さを境界とするリンク分割が成立しない（系譜 9-23）。
+    """
+    from PIL import Image
+    sys.path.insert(0, os.path.join(ROOT, 'scripts'))
+    import glb_to_links as G
+    D = os.path.join(ROOT, 'data/test/A3')
+    fs0 = plt.rcParams['font.size']
+    plt.rcParams['font.size'] = 11      # 幅 8.4 インチで紙面 8.3 pt（チェックリスト 8）
+    sketch = Image.open(os.path.join(D, 'sketch/A3_hand.webp')).convert('RGB')
+    m1 = Image.open(os.path.join(D, 'sketch/A3_m1.jpeg')).convert('RGB')
+    meshes = []
+    for f in ('A3.glb', 'A3_2.glb'):
+        m = G._apply_yup_zup(G._load_concat(os.path.join(D, '3D', f)))
+        V = np.asarray(m.vertices); C = np.asarray(m.visual.vertex_colors[:, :3]) / 255
+        idx = np.random.default_rng(0).choice(len(V), min(30000, len(V)), replace=False)
+        k = 0 if np.ptp(V[:, 0]) >= np.ptp(V[:, 1]) else 1
+        meshes.append((V, C, idx, k))
+    ratios = [sketch.width / sketch.height, m1.width / m1.height, 1.0, 1.0]
+    fig, ax = plt.subplots(1, 4, figsize=(8.4, 2.7), gridspec_kw={'width_ratios': ratios})
+    for a, im, t in ((ax[0], sketch, '(a) 手描き\nスケッチ'), (ax[1], m1, '(b) 画像整形の\n出力（Gemini）')):
+        a.imshow(im); a.set_axis_off(); a.set_title(t)
+    for a, (V, C, idx, k), t in ((ax[2], meshes[0], '(c) 生成メッシュ\n（1 回目、横から）'), (ax[3], meshes[1], '(d) 生成メッシュ\n（2 回目、横から）')):
+        a.scatter(V[idx, k], V[idx, 2], c=C[idx], s=0.25)
+        a.set_aspect('equal'); a.set_xlabel('横 [m]'); a.set_ylabel('高さ [m]'); a.set_title(t)
+    for a in ax:
+        a.set_anchor('N')
+    fig.tight_layout(w_pad=1.5)
+    out = os.path.join(OUT, 'a3_fail.png')
+    fig.savefig(out, dpi=200, bbox_inches='tight')
+    plt.close(fig)
+    plt.rcParams['font.size'] = fs0
+    return 'a3_fail.png'
+
+FIGS = {'matrix': fig_matrix_reversal, 'a3fail': fig_a3_fail, 'r1r2': fig_r1r2_dots,
+        'matrix_bands': fig_matrix_bands,
+        'var_spread': fig_var_spread,
         'curves': fig_learning_curves,
         'star': fig_target_star,
         'r4': fig_r4_settle,
