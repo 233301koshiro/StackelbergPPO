@@ -143,11 +143,13 @@ def fig_matrix_reversal():
 
 # ── 図1 の帯版（2026-11-25 試作。旧 matrix_reversal.png は before として残す） ──────────
 def fig_matrix_bands():
-    """図 4.3（11-26 に 4.2 から繰り下げ）を、本文の主張（3 シードの範囲が重ならない）と同じ量で描く。
+    """図 4.4（11-26 に 4.2 から 4.3、11-27 に 4.4 へ繰り下げ）を、本文の主張（3 シードの範囲が重ならない）と同じ量で描く。
 
     旧図はシード 0 の棒だけで、本文の根拠（3 シードの範囲）を見せていなかった。
     各シードの最良エピソード報酬を点で、シード間の最小〜最大を帯で描く（11-25: すき間の矢印は外した。ユーザー「書かなくていい」）。
-    順位の入れ替わりのパネルは旧図と同じ（順位は帯の上下で決める）。
+    11-27: 順位の入れ替わりのパネルを外した（ユーザー「2タスクしかやってないし、短腕はずっと最下位…ただ1つの事実を示すだけなのに
+    わざわざグラフにする必要ある？」）。入れ替わりは本文で言い、2 つのドットプロットの並びで読める。左右のパネルは連続していないので、
+    右のパネルにも縦軸の名前（短腕〔1 シード〕など）を付ける（ユーザー「横軸の情報を乗せ直すべき」）。
     """
     names = ['短腕', '中腕', '長腕']
     reach = [['tripo_pj_short_phys_cg'],
@@ -163,9 +165,8 @@ def fig_matrix_bands():
     for task, vv in (('Reach', vals_r), ('Pusher', vals_p)):
         print(f'[matrix_bands] {task}: ' + ' / '.join(f'{n} ' + ' '.join(f'{v:.2f}' for v in x) for n, x in zip(names, vv)))
 
-    fig = plt.figure(figsize=(9.6, 3.9))
-    gs = fig.add_gridspec(1, 3, width_ratios=[1.15, 1.15, 0.85], wspace=0.50)
-    ranks = []
+    fig = plt.figure(figsize=(8.4, 3.6))
+    gs = fig.add_gridspec(1, 2, wspace=0.42)
     # 短腕（1 シード）は帯を作れないので、点に何が起きたかを書く（目視記録: 押しの短腕は箱に近づかず 5 話とも 0.00 m）
     notes = ['目標に届かない', '箱に届かず動かせない']
     for k, (vv, title) in enumerate([(vals_r, 'Reach（目標へ到達する）'), (vals_p, 'Pusher（対象を押し出す）')]):
@@ -198,7 +199,7 @@ def fig_matrix_bands():
                     ax.annotate(f'{v:.2f}\n{notes[k]}', (v, ypos[i]), xytext=(9, 0), textcoords='offset points',
                                 ha='left', va='center', fontsize=10, color=cols[i])
         ax.set_yticks(ypos)
-        ax.set_yticklabels([f'{n}\n（{len(x)} シード）' for n, x in zip(names, vv)] if k == 0 else [''] * 3, fontsize=10.5)
+        ax.set_yticklabels([f'{n}\n（{len(x)} シード）' for n, x in zip(names, vv)], fontsize=10.5)
         ax.set_xlim(xmin, xmax)
         if xmin < 0 < xmax:
             ax.axvline(0, color='#555', lw=0.9, zorder=1)
@@ -206,26 +207,55 @@ def fig_matrix_bands():
         ax.set_xlabel('最良エピソード報酬（右ほど良い）', fontsize=11.5)
         ax.set_ylim(-0.7, 2.7)
         ax.grid(axis='y', alpha=0)
-        order = sorted(range(3), key=lambda i: (lo[i], hi[i]), reverse=True)
-        ranks.append({i: r + 1 for r, i in enumerate(order)})
-
-    ax = fig.add_subplot(gs[2])
-    for i, lab in enumerate(names):
-        ax.plot([0, 1], [ranks[0][i], ranks[1][i]], '-o', color=cols[i], lw=3.0, ms=10, zorder=3)
-        ax.annotate(lab, (1, ranks[1][i]), xytext=(11, 0), textcoords='offset points',
-                    ha='left', va='center', fontsize=12, color=cols[i])
-    ax.set_xlim(-0.18, 1.62)
-    ax.set_xticks([0, 1])
-    ax.set_xticklabels(['Reach', 'Pusher'], fontsize=12)
-    ax.set_ylim(3.5, 0.5)
-    ax.set_yticks([1, 2, 3])
-    ax.set_yticklabels(['1 位', '2 位', '3 位'], fontsize=11.5)
-    ax.set_title('順位の入れ替わり', fontsize=13, pad=8)
-    ax.grid(axis='x', alpha=0)
 
     fig.savefig(os.path.join(OUT, 'matrix_bands.png'))
     plt.close(fig)
     return 'matrix_bands.png'
+
+
+def fig_pair_bands():
+    """新方針の予備審査資料の結果③（幾何で区別できない形態対）を、図 matrix_bands と同じ読み方のドットプロットで描く（2026-11-27）。
+
+    ユーザー 11-27「結果②に足してもドットプロットを行って見せたほうがわかりやすい」。デッキの 18 枚目は表だけで、
+    押しの 2 つの帯がどれだけ重なるか（0.09）が見えなかった。点は各シードの最良エピソード報酬、帯はシード間の最小〜最大。
+    到達の seed 1 は取り直した `_s2_ws`（修論 4.4.3.2 の値）、押しは Bug 106・107 を直した取り直し（系譜 9-351 の `_vp`、読み 57-3）。
+    """
+    sys.path.insert(0, os.path.join(ROOT, 'scripts'))
+    import judge_reading57 as j57
+    C_PROX, C_DIST = '#8e44ad', '#e67e22'
+    names = ['根元重', '先端重']
+    reach = [['tripo_pjd_prox_phys', 'tripo_pjd_prox_phys_s2_ws', 'tripo_pjd_prox_phys_s3'],
+             ['tripo_pjd_dist_phys_cg', 'tripo_pjd_dist_phys_cg_s2_ws', 'tripo_pjd_dist_phys_cg_s3']]
+    push = [[n + '_vp' for n in j57.PROX], [n + '_vp' for n in j57.DIST]]
+    cols = [C_PROX, C_DIST]
+    fig = plt.figure(figsize=(8.4, 2.9))
+    gs = fig.add_gridspec(1, 2, wspace=0.42)
+    for k, (runs, title) in enumerate([(reach, 'Reach（目標へ到達する）'), (push, 'Pusher（対象を押し出す）')]):
+        vv = [[running_best(curve(r)[1])[-1] for r in rs] for rs in runs]
+        print(f'[pair_bands] {title}: ' + ' / '.join(f'{n} ' + ' '.join(f'{v:.2f}' for v in x) for n, x in zip(names, vv)))
+        ax = fig.add_subplot(gs[k])
+        ypos = [1, 0]
+        lo, hi = [min(x) for x in vv], [max(x) for x in vv]
+        span = max(hi) - min(lo)
+        xmin, xmax = min(lo) - 0.25 * span, max(hi) + 0.25 * span
+        for i in range(2):
+            ax.barh(ypos[i], hi[i] - lo[i], left=lo[i], height=0.40, color=cols[i], alpha=0.22,
+                    edgecolor=cols[i], lw=1.2, zorder=2)
+            ax.scatter(vv[i], [ypos[i]] * len(vv[i]), s=46, color=cols[i], edgecolor='white', lw=1.2, zorder=4)
+            ax.text((lo[i] + hi[i]) / 2, ypos[i] + (0.30 if i == 0 else -0.30), f'[{lo[i]:.2f}, {hi[i]:.2f}]',
+                    ha='center', va='bottom' if i == 0 else 'top', fontsize=9.5, color=cols[i])
+        if lo[0] <= hi[1] and lo[1] <= hi[0]:          # 帯が重なるなら、重なりを灰色で示す
+            ax.axvspan(max(lo), min(hi), color='#888888', alpha=0.18, lw=0, zorder=1)
+        ax.set_yticks(ypos)
+        ax.set_yticklabels([f'{n}\n（{len(x)} シード）' for n, x in zip(names, vv)], fontsize=10.5)
+        ax.set_xlim(xmin, xmax)
+        ax.set_ylim(-0.7, 1.7)
+        ax.set_title(title, fontsize=13, pad=8)
+        ax.set_xlabel('最良エピソード報酬（右ほど良い）', fontsize=11.5)
+        ax.grid(axis='y', alpha=0)
+    fig.savefig(os.path.join(OUT, 'pair_bands.png'))
+    plt.close(fig)
+    return 'pair_bands.png'
 
 
 # ── 図2: 転用成分の分解（4.3.4.1） ────────────────────────────────────────────
@@ -835,18 +865,18 @@ def fig_learning_curves():
 
 # ── 報酬の帯の幅と、収束した設計変数の seed 間の幅（2026-11-25、系譜 9-357・9-358。スライド・想定問答 Q85 用で修論には載せない） ──
 def _var_spread_morph(run):
-    """best の再生（trace/arm_trace.npz）から ギア比・半径・後方延長（関節 1〜3）を出す。後方延長はカプセルの始点の x の負の分で近似。"""
+    """best の再生（trace/arm_trace.npz）から ギア比・半径（関節 1〜3）を出す。
+    ⛔ 後方延長は 11-27 に外した（ユーザー「修論の後方延長は消す」「予備審査でもふれない」、系譜 9-362）。"""
     z = np.load(os.path.join(ROOT, 'single_run', run, 'trace', 'arm_trace.npz'), allow_pickle=True)
     g = np.array(z['ep_gear'][0], float)[1:4]
     r = np.array(z['ep_geom'][0], float)[1:4]
-    e = np.clip(-np.array(z['ep_cap'][0], float)[1:4, 0], 0, None)
-    raw = np.concatenate([g, r, e])
-    norm = np.concatenate([(g - 20) / 130, (r - 0.03) / 0.07, e / 0.2])
+    raw = np.concatenate([g, r])
+    norm = np.concatenate([(g - 20) / 130, (r - 0.03) / 0.07])
     return raw, norm
 
 
 def fig_var_spread():
-    """左に報酬（best、3 seed の点と最小〜最大の帯）、右に設計変数 9 個の 3 seed の位置（探索範囲を下限〜上限にそろえる）。
+    """左に報酬（best、3 seed の点と最小〜最大の帯）、右に設計変数 6 個の 3 seed の位置（探索範囲を下限〜上限にそろえる）。
     結果の幅と変数の幅が対応しないこと（9-357）、到達の中腕の関節 1 は差し替えると両向きで下がること（9-358）を見せる。"""
     CONDS = [
         ('到達・中腕', ['tripo_pj_mid_phys', 'tripo_pj_mid_phys_s2_ws', 'tripo_pj_mid_phys_s3']),
@@ -856,8 +886,8 @@ def fig_var_spread():
     ]
     SEED_C = ['#0072B2', '#D55E00', '#009E73']
     SEED_M = ['o', 's', '^']
-    VARS = ['関節1', '関節2', '関節3'] * 3
-    GROUPS = [('ギア比\n20〜150 N·m', 20, 150), ('半径（太さ）\n0.03〜0.10 m', 0.03, 0.10), ('後方延長（近似）\n0〜0.2 m', 0.0, 0.2)]
+    VARS = ['関節1', '関節2', '関節3'] * 2
+    GROUPS = [('ギア比\n20〜150 N·m', 20, 150), ('半径（太さ）\n0.03〜0.10 m', 0.03, 0.10)]
     morph = _var_spread_morph
     fig = plt.figure(figsize=(11.5, 11.0))
     gs = fig.add_gridspec(4, 2, width_ratios=[1.0, 2.5], wspace=0.18, hspace=0.95)
@@ -892,7 +922,7 @@ def fig_var_spread():
         data = [morph(r) for r in runs]
         norm = np.array([d[1] for d in data])
         raw = np.array([d[0] for d in data])
-        for j in range(9):
+        for j in range(6):
             xj = j + (j // 3) * 0.6
             lo, hi = norm[:, j].min(), norm[:, j].max()
             ax2.plot([xj, xj], [lo, hi], color='0.55', lw=5, alpha=0.35, solid_capstyle='round', zorder=1)
@@ -903,7 +933,7 @@ def fig_var_spread():
         ax2.set_ylim(-0.08, 1.25)
         ax2.set_yticks([0, 1])
         ax2.set_yticklabels(['下限', '上限'], fontsize=9)
-        ticks = [j + (j // 3) * 0.6 for j in range(9)]
+        ticks = [j + (j // 3) * 0.6 for j in range(6)]
         ax2.set_xticks(ticks)
         ax2.set_xticklabels(VARS, fontsize=9)  # どの行でも列の意味が分かるよう、関節名と変数名を全行に付ける
         for g, (lab, _, _) in enumerate(GROUPS):
@@ -911,7 +941,7 @@ def fig_var_spread():
                      transform=ax2.get_xaxis_transform())
         ax2.set_xlim(-0.6, ticks[-1] + 0.6)
         ax2.grid(axis='x', visible=False)
-        for g in range(1, 3):
+        for g in range(1, 2):
             ax2.axvline(g * 3.6 - 0.9, color='0.8', lw=0.8)
         if k == 0:
             for g, (lab, _, _) in enumerate(GROUPS):
@@ -925,7 +955,7 @@ def fig_var_spread():
     handles = [plt.Line2D([], [], marker=SEED_M[s], color=SEED_C[s], ls='', ms=8, label=f'seed {s}') for s in range(3)]
     fig.legend(handles=handles, loc='lower center', ncol=3, frameon=False, bbox_to_anchor=(0.5, -0.01))
     fig.text(0.5, -0.04, '灰色の帯・棒 ＝ 3 seed の最小〜最大。% は探索範囲に対する幅（45 % 以上だけ表示）。'
-             '後方延長はカプセルの始点の x から出した近似。リンクの長さは設計変数ではない（スケッチで決まる）。',
+             'リンクの長さは設計変数ではない（スケッチで決まる）。',
              ha='center', fontsize=8.5, color='0.35')
     
     out = os.path.join(os.path.dirname(OUT), 'スライド用', 'var_spread.png')
@@ -939,7 +969,7 @@ def fig_var_spread():
 def fig_r1r2_dots():
     """修論 4.4.1・4.4.2 の図: 形態最適化の効果（R1）と、タスクによる収束形態（R2）のドットプロット（2026-11-26、ユーザー「ドットプロットという名前があるなら入れよう」）。
 
-    点は各シード、帯はシード間の最小〜最大（図 4.3 の帯版と同じ描き方。Cleveland のドットプロット）。
+    点は各シード、帯はシード間の最小〜最大（図 4.4 の帯版と同じ描き方。Cleveland のドットプロット）。
     値は系譜 9-351 の読み 57-1・57-5 の表から写す（ここで新しい値を計算しない）。
     (a) R1: 押し・中腕の最良エピソード報酬（形態を最適化 対 凍結、各 3 シード）
     (b)(c) R2: 縦型 4 関節アームの収束形態（到達 対 押し、各 5 シード）のリンク長の合計と、第 4 関節のギア比
@@ -1029,8 +1059,140 @@ def fig_a3_fail():
     plt.rcParams['font.size'] = fs0
     return 'a3_fail.png'
 
+def fig_joint_modes():
+    """修論 図 4.2・新方針の予備審査資料 図 4: 関節軸の 2 つのモードと設計変数（2026-11-27、ユーザー「文字で言うと頭に入ってこないから…回転軸の円形の矢印がはいったやつ」
+    →「後段で紹介するの設計変数も図の中に入れたら」「地面から15cmとかも」）。
+    設計変数（ギア比 g・太さ r、縦型だけリンク長 l）を寸法線と引き出し線で描き込む。
+    ⛔ カプセルの後方延長 e は 11-27 昼に描き足したが、同じ日に修論と予備審査から消した（ユーザー「修論の後方延長は消す」、系譜 9-362。
+    実在の腕に対応する部品が無く、論文も属性に挙げないので、設計変数から外して取り直す）。リンク長を最適化するのは縦型アームだけ
+    （修論 表 4.2 の「骨のベクトル（縦型アームのみ）」。平面の比較では長さはスケッチのまま）。11-27 に (a) のリンク長を外した。床からの 0.15 m は評価に用いた平面の腕の値
+    （tripo_arm_v2c_pj_*_phys_arm171.xml・e2e_a1_phys_arm171.xml の body "0" の z、修論 4.1）。縦型（e2e_a1v）の根元は床から 0.02 m で、柱の長さはスケッチで決まるので数字を描かない。
+
+    (a) 平面モード: 全関節がヨー軸（鉛直軸まわり）。腕は水平面内で動く。斜め上から見た図。
+    (b) 縦型モード: 根元に旋回関節（ヨー）を 1 つ足し、それ以降の関節はピッチ軸（水平軸まわり）で鉛直面内に回る（4 関節）。横から見た図。
+    関節の構成は修論 3.10（`mesh_to_params.py` の既定の軸の割り当て）に合わせた模式図で、長さ・角度は実際のモデルの値ではない。
+    黄は鉛直軸まわり、橙は水平軸まわりの回転（ユーザーが示した見本の色に合わせた）。
+    修論 4.1.1 の図 4.2 と新方針の資料の図 4 で同じ画像を使う（11-27 ユーザー「修論に入れてないの？」→ 表 4.2 の後）。出力は 修論/joint_modes.png。
+    """
+    from matplotlib.patches import FancyArrowPatch, Polygon
+    YAW, PITCH, LINK, EDGE = '#f1c40f', '#e67e22', '#bdbdbd', '#555555'
+    fs0 = plt.rcParams['font.size']
+    plt.rcParams['font.size'] = 11      # 幅 8.4 インチで紙面 8.3 pt（チェックリスト 8）
+
+    def link(a, p, q, w=11, z=3):
+        a.plot([p[0], q[0]], [p[1], q[1]], color=EDGE, lw=w + 2.5, solid_capstyle='round', zorder=z)
+        a.plot([p[0], q[0]], [p[1], q[1]], color=LINK, lw=w, solid_capstyle='round', zorder=z + 0.1)
+
+    def box(a, x0, y0, w, h, z=2):
+        a.add_patch(Rectangle((x0, y0), w, h, facecolor='#9e9e9e', edgecolor=EDGE, lw=1.5, zorder=z))
+
+    def ring(a, c, rx, ry, color, t0, t1, z_front, z_back):
+        """楕円の矢印。奥側（上半分）はリンクの後ろ、手前側（下半分）は前に描く。t は度で、t1 で矢じり。"""
+        t = np.radians(np.linspace(t0, t1, 200))
+        x, y = c[0] + rx * np.cos(t), c[1] + ry * np.sin(t)
+        back = np.sin(t) > 0
+        for m, z in ((back, z_back), (~back, z_front)):
+            xs, ys = np.where(m, x, np.nan), np.where(m, y, np.nan)
+            a.plot(xs, ys, color=color, lw=4, solid_capstyle='butt', zorder=z)
+        a.add_patch(FancyArrowPatch((x[-6], y[-6]), (x[-1], y[-1]), arrowstyle='-|>', mutation_scale=22,
+                                    color=color, lw=0, zorder=z_front if np.sin(t[-1]) <= 0 else z_back))
+
+    fig, ax = plt.subplots(1, 2, figsize=(8.4, 3.6))
+    fig.subplots_adjust(left=0.01, right=0.99, top=0.84, bottom=0.1, wspace=0.05)
+    for a in ax:
+        a.set_aspect('equal'); a.set_axis_off()
+
+    def dim(a, p, q, text, off, z=10, **kw):
+        """寸法線: p〜q を off だけずらした位置に両矢印を引き、中央に文字。"""
+        p2, q2 = (p[0] + off[0], p[1] + off[1]), (q[0] + off[0], q[1] + off[1])
+        a.annotate('', xy=q2, xytext=p2, arrowprops=dict(arrowstyle='<->', color='#1f4e79', lw=1.3), zorder=z)
+        m = ((p2[0] + q2[0]) / 2, (p2[1] + q2[1]) / 2)
+        a.text(m[0] + kw.pop('dx', 0), m[1] + kw.pop('dy', 0), text, color='#1f4e79', zorder=z, **kw)
+
+    def thick(a, p, q, half, xytext, text, **kw):
+        """太さの両矢印: リンク p〜q の中点で、軸に垂直にリンクを横切る（half はリンクの見かけの半幅より少し大きく、データ座標）。
+        矢印の外側の端から文字へ引き出し線を引く。"""
+        m = np.array([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2])
+        d = np.array([q[0] - p[0], q[1] - p[1]]); d = d / np.linalg.norm(d)
+        n = np.array([-d[1], d[0]])
+        e0, e1 = m - n * half, m + n * half
+        a.annotate('', xy=tuple(e1), xytext=tuple(e0), arrowprops=dict(arrowstyle='<->', color='#1f4e79', lw=1.4,
+                   shrinkA=0, shrinkB=0, mutation_scale=10), zorder=12)
+        end = e0 if np.dot(np.array(xytext) - m, -n) > 0 else e1
+        callout(a, tuple(end), xytext, text, **kw)
+
+    def callout(a, xy, xytext, text, **kw):
+        a.annotate(text, xy=xy, xytext=xytext, color='#1f4e79', zorder=11,
+                   arrowprops=dict(arrowstyle='-', color='#1f4e79', lw=1.0), **kw)
+
+    # (a) 平面モード: 斜め上から。P(x, y) = (x + 0.55 y, 0.45 y) で水平面を潰して描く。腕の高さに薄い板を置いて水平面を示す
+    a = ax[0]
+    P = lambda x, y, z=0.0: (x + 0.55 * y, 0.45 * y + z)
+    H = 0.55                                  # 腕の高さ（床から 0.15 m。XML の body "0" の z。模式図なので縮尺は合わせない）
+    a.plot([-1.0, 4.4], [0, 0], color='#7f7f7f', lw=2, zorder=0)
+    a.text(4.4, -0.06, '床', ha='right', va='top', color='#555555')
+    plane = [P(-0.6, -0.7, H), P(3.4, -0.7, H), P(3.4, 2.2, H), P(-0.6, 2.2, H)]
+    a.add_patch(Polygon(plane, closed=True, facecolor='#dfe9f5', edgecolor='#9fb6d0', lw=1, zorder=0))
+    box(a, -0.25, 0.0, 0.5, H, z=0.5)
+    dim(a, (-0.25, 0.0), (-0.25, H), '床から\n0.15 m', (-0.2, 0), ha='right', va='center', dx=-0.08)
+    pts = [(0, 0), (1.3, -0.3), (2.0, 1.2), (3.25, 0.9)]
+    J = [P(x, y, H) for x, y in pts]
+    for i in range(3):
+        link(a, J[i], J[i + 1])
+    for i in range(3):
+        a.plot([J[i][0], J[i][0]], [J[i][1] - 0.5, J[i][1] + 0.6], ls='--', color='#333333', lw=1, zorder=6)
+        ring(a, J[i], 0.42, 0.17, YAW, 200, 520, 7, 2)
+        a.text(J[i][0] + 0.12, J[i][1] + 0.62, f'j{i + 1}', ha='center', va='bottom')
+    callout(a, (J[0][0] - 0.38, J[0][1] + 0.1), (-1.15, 1.75), 'ギア比 g\n（各関節）', ha='left', va='center')
+    m1 = ((J[0][0] + J[1][0]) / 2, (J[0][1] + J[1][1]) / 2)
+    thick(a, J[0], J[1], 0.17, (m1[0] + 0.2, -0.45), '太さ r（各リンク）', ha='left', va='top')
+    a.set_xlim(-1.3, 4.6); a.set_ylim(-0.75, 2.7)
+
+    # (b) 縦型モード: 横から。根元の旋回（j1）＋鉛直面内の 3 関節（j2〜j4）
+    a = ax[1]
+    a.plot([-1.0, 3.1], [0, 0], color='#7f7f7f', lw=2, zorder=0)
+    a.text(3.1, -0.06, '床', ha='right', va='top', color='#555555')
+    box(a, -0.4, 0.0, 0.8, 0.25)
+    J = [(0.0, 1.0), (0.85, 1.85), (1.95, 1.7), (2.65, 1.05)]
+    link(a, (0.0, 0.25), J[0], w=16)
+    for i in range(3):
+        link(a, J[i], J[i + 1])
+    a.plot([0, 0], [0.05, 2.2], ls='--', color='#333333', lw=1, zorder=6)
+    ring(a, (0.0, 0.55), 0.5, 0.15, YAW, 200, 520, 7, 1)
+    a.text(0.6, 0.4, 'j1（旋回）', ha='left', va='center')
+    for i, c in enumerate(J[:3]):
+        t = np.radians(np.linspace(40, 330, 200))
+        r = 0.27
+        x, y = c[0] + r * np.cos(t), c[1] + r * np.sin(t)
+        a.plot(x, y, color=PITCH, lw=4, zorder=8)
+        a.add_patch(FancyArrowPatch((x[-6], y[-6]), (x[-1], y[-1]), arrowstyle='-|>', mutation_scale=22, color=PITCH, lw=0, zorder=8))
+        a.plot(*c, 'o', color='#333333', ms=4, zorder=9)
+        if i == 2:                              # j4 は左下に置く（左上は前のリンクに近い）
+            a.text(c[0] - 0.3, c[1] - 0.2, f'j{i + 2}', ha='right', va='top')
+        else:
+            a.text(c[0] - 0.36, c[1] + 0.2, f'j{i + 2}', ha='right', va='bottom')
+    callout(a, (J[1][0] - 0.1, J[1][1] + 0.27), (0.75, 2.6), 'ギア比 g', ha='right', va='center')
+    m1 = ((J[2][0] + J[3][0]) / 2, (J[2][1] + J[3][1]) / 2)
+    thick(a, J[2], J[3], 0.13, (2.55, 0.55), '太さ r', ha='left', va='center')
+    dim(a, J[0], J[1], 'リンク長 l\n（縦型だけ）', (0.32, -0.32), ha='left', va='top', dx=0.12, dy=-0.05)
+    a.set_xlim(-1.0, 3.3); a.set_ylim(-0.3, 2.7)
+
+    fig.text(0.27, 0.97, '(a) 平面モード\n全関節が鉛直軸まわり', ha='center', va='top')
+    fig.text(0.75, 0.97, '(b) 縦型モード\n根元は鉛直軸まわり、以降は水平軸まわり', ha='center', va='top')
+    from matplotlib.lines import Line2D
+    fig.legend(handles=[Line2D([], [], color=YAW, lw=4, label='鉛直軸まわりの回転'),
+                        Line2D([], [], color=PITCH, lw=4, label='水平軸まわりの回転')],
+               loc='lower center', ncol=2, frameon=False, bbox_to_anchor=(0.5, -0.02))
+    fig.savefig(os.path.join(OUT, 'joint_modes.png'), dpi=200, bbox_inches='tight')
+    plt.close(fig)
+    plt.rcParams['font.size'] = fs0
+    return 'joint_modes.png'
+
+
 FIGS = {'matrix': fig_matrix_reversal, 'a3fail': fig_a3_fail, 'r1r2': fig_r1r2_dots,
+        'modes': fig_joint_modes,
         'matrix_bands': fig_matrix_bands,
+        'pair_bands': fig_pair_bands,
         'var_spread': fig_var_spread,
         'curves': fig_learning_curves,
         'star': fig_target_star,
