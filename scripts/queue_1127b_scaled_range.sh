@@ -88,8 +88,9 @@ launch(){ local SRC=$1 RUN=$2
 log "=== 11-28 実在に近づけた設計空間＋駆動の模型の確かめ（系譜 9-362・9-367、読み 62 を 11-28 に書き直した）HEAD=$(git rev-parse --short HEAD)。4 本。9-361 のキューの起動が終わるのを待つ"
 git diff HEAD -- khrylib design_opt scripts/choreonoid_train.py > single_run/queue_1127b_scaled_range.code.diff
 log "コードの未コミットの差分 $(wc -l < single_run/queue_1127b_scaled_range.code.diff) 行を single_run/queue_1127b_scaled_range.code.diff に残した（空ならコミット済み）"
-while pgrep -f "^bash scripts/queue_1127_armature_gear.sh" > /dev/null || pgrep -f "^bash scripts/queue_1127e_vertical_payload.sh" > /dev/null; do sleep 60; done
-log "9-361 と縦型の荷物（9-366）のキューは起動を終えた。始める"
+# ⭐ 11-29: 荷物 20 kg の 2 本（queue_1129_payload20.sh、系譜 9-370）の後ろに回した（ユーザー「はい」）。起動を待つキューに足した
+while pgrep -f "^bash scripts/queue_1127_armature_gear.sh" > /dev/null || pgrep -f "^bash scripts/queue_1127e_vertical_payload.sh" > /dev/null || pgrep -f "^bash scripts/queue_1129_payload20.sh" > /dev/null; do sleep 60; done
+log "9-361 と縦型の荷物（9-366）と荷物 20 kg（9-370）のキューは起動を終えた。始める"
 if ! pgrep -f "^bash scripts/watch_midrun.sh" > /dev/null; then
   nohup setsid bash scripts/watch_midrun.sh > /dev/null 2>&1 < /dev/null &
   log "学習中の見張り watch_midrun.sh を起動（PID $!）"
