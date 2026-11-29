@@ -228,8 +228,11 @@ def _queue_launches(t, r):
     # ⛔ Bug 114（11-27）: 以前は `r in t`（部分一致）で、`tripo_pjp_mid_phys_vp` が `tripo_pjp_mid_phys_vp_nx` を起動するキューにも一致した。
     #   名前の前後が語の文字でないときだけ一致させる
     #   `元:新` の対（queue_1127b_scaled_range.sh の PAIRS）の左側は元の run なので、直後が `:語` の出現は数えない
-    if re.search(rf'(?<![A-Za-z0-9_]){re.escape(r)}(?![A-Za-z0-9_])(?!:[A-Za-z])', t):
-        return True
+    # ⛔ Bug 116（11-29）: `元:新:XML:cfg` の 4 つ組（queue_1127e・queue_1129 の PLAN）では新しい名前の直後も `:語` なので、
+    #   起動した run 自身まで捨てていた。左側（直前が `:` でない）だけを除き、直前が `:` の出現は数える
+    for m in re.finditer(rf'(?<![A-Za-z0-9_]){re.escape(r)}(?![A-Za-z0-9_])', t):
+        if t[m.start() - 1:m.start()] == ':' or not re.match(r':[A-Za-z]', t[m.end():m.end() + 2]):
+            return True
     # 変数は、末尾なら seed の接尾辞（`$X` ＝ 空か `_s2`）、途中なら 1〜2 語（`tripo_${1}_phys_s2` の `pjp_long`）にだけ一致させる。
     #   何にでも一致させると `tripo_pjp_mid_phys$X` が `tripo_pjp_mid_phys_nosync` まで拾う
     #   ⛔ Bug 99（11-07）: 途中の変数は 1〜2 語なら何でも通したので、queue_phys.sh の `tripo_${1}_phys_s2` が

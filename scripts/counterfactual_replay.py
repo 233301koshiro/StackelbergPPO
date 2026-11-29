@@ -37,6 +37,10 @@ def knobs(le):
         out.append(('腕の壁ブロックなし', {'HOCKEY_ARM_BLOCK': ''}))
     if le.get('HOCKEY_WALL_RESTITUTION'):
         out.append(('壁の反射なし', {'HOCKEY_WALL_RESTITUTION': ''}))
+    # ⭐ Bug 115（11-29）: 可動域を角度の書き戻しで掛けると、端に置いた関節が荷重を「タダで」受ける。
+    #   トルクで掛け直して大きく動いたら、方策が書き戻しに頼っている（先端重の荷物 10 kg は目標の誤差 1.5 → 56 mm）。
+    #   既に入っている run（軸6・荷物の答え合わせ）は外して書き戻しに戻す。横型（±180°、軸が鉛直）はほぼ必ずビット単位で同じ
+    out.append(('可動域をトルク↔書き戻し', {'CNOID_JOINT_LIMIT_TORQUE': '' if le.get('CNOID_JOINT_LIMIT_TORQUE') else '1'}))
     return out
 
 

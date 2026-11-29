@@ -37,7 +37,9 @@ Q=single_run/queue_1127c_spring_box_nxag.log
 log(){ echo "[$(date '+%m-%d %H:%M:%S')] $*" | tee -a $Q; }
 njobs(){ ps -eo comm,args | awk '$1=="choreonoid" && /choreonoid_train\.py/' | wc -l; }
 NEW_CFG=pusher_tripo_v3_reallen_nxag
-NEW_ENV="CNOID_PIPE_WALL=0.002 CNOID_JOINT_MAX_VEL_GEAR_REF=150"
+# ⭐ 11-29 夜に足した（投入前、ユーザー「おすすめで」、Bug 115）: 可動域を角度の書き戻しでなくトルクで掛ける。
+#   縦型の腕は端に関節を置くと、書き戻しが荷重（ここではばねの力）を受けうる。読み 63 の比べる相手は静力学の正解なので、物理を足しても比べる相手とずれない。
+NEW_ENV="CNOID_PIPE_WALL=0.002 CNOID_JOINT_MAX_VEL_GEAR_REF=150 CNOID_JOINT_LIMIT_TORQUE=1"
 # 元 → 新しい run（check_before_conclusion.py の事前登録の判定が run 名を拾えるように、名前は省かずに書く）
 PAIRS="e2e_a1v_spring350_cw1:e2e_a1v_spring350_cw1_nxagv
 e2e_a1v_spring900_cw1:e2e_a1v_spring900_cw1_nxagv
@@ -79,6 +81,9 @@ launch(){ local SRC=$1 RUN=$2
   p=$(grep -ao 'tick の前にトルクを絞って速度の上限を守る: [^（]*' "$W" 2>/dev/null | head -1)
   if [ -n "$p" ]; then log "✅ $RUN: $p（ワーカー 0。最後の数が関節ごとの回転子の慣性 J ＝ ギア比の費用）"; else log "⛔⛔ $RUN: ワーカー 0 のログに PRETICK の行が無い"; fi
   grep -q "cfg=$NEW_CFG" single_run/$RUN/.hydra/overrides.yaml 2>/dev/null && log "✅ $RUN: cfg=$NEW_CFG" || log "⛔⛔ $RUN: overrides に cfg=$NEW_CFG が無い"
+  grep -q '"CNOID_JOINT_LIMIT_TORQUE": "1"' single_run/$RUN/launch_env.json 2>/dev/null && log "✅ $RUN: launch_env.json に CNOID_JOINT_LIMIT_TORQUE=1" || log "⛔⛔ $RUN: launch_env.json に CNOID_JOINT_LIMIT_TORQUE が無い"
+  p=$(grep -ao '可動域をトルクで掛ける: [0-9]* 関節' "$W" single_run/$RUN/stdout.log 2>/dev/null | head -1)
+  if [ -n "$p" ]; then log "✅ $RUN: $p"; else log "⛔⛔ $RUN: 「可動域をトルクで掛ける」の行が無い"; fi
   grep -q '"CNOID_PIPE_WALL": "0.002"' single_run/$RUN/launch_env.json 2>/dev/null && log "✅ $RUN: launch_env.json に CNOID_PIPE_WALL=0.002" || log "⛔⛔ $RUN: launch_env.json に CNOID_PIPE_WALL が無い"
   grep -q '"CNOID_JOINT_MAX_VEL_GEAR_REF": "150"' single_run/$RUN/launch_env.json 2>/dev/null && log "✅ $RUN: launch_env.json に CNOID_JOINT_MAX_VEL_GEAR_REF=150（9-367）" || log "⛔⛔ $RUN: launch_env.json に CNOID_JOINT_MAX_VEL_GEAR_REF が無い"
   grep -q "\"CNOID_CUBE_SPRING_K\": \"$K\"" single_run/$RUN/launch_env.json 2>/dev/null && log "✅ $RUN: launch_env.json の CNOID_CUBE_SPRING_K=$K" || log "⛔⛔ $RUN: launch_env.json のばねの k が $K でない"
