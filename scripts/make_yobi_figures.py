@@ -16,6 +16,7 @@
     three_layers.png       ④ 3 層の診断（幾何・収束した形・動き）を 3 コマで（修論 3.12。模式図）
     closed_loop.png        結果④ 閉ループと、見つかった欠陥 3 つ（修論 4.5.2〜4.5.3・5.2.3）
     schedule.png           今後の予定のガント図（スライド「今後の予定」の表と同じ中身）
+    ranking_forms.png      評価の設定（16 枚目）の右: 順位を比べる 5 つの形だけ（crop_arm_forms から基本形と結果①の 3 形を外し、結果②③のくくりを図に描いた。2026-11-30）
     advice_short.png / advice_199.png  結果③（19 枚目）の左の 3 段の箱の横に置く、短腕と 1.99 倍の腕を真上から見た図（2026-11-19、ユーザー「全体図を小さく乗せても修正指針をやっている状況が読みにくい」）。
                            実測の姿勢（先端が ★ に最も近づいた瞬間。系譜 9-279 の tripo_pj_short_phys_cg と tripo_pjr199_phys）で、描き方は make_slide_flow.py の top_view をそのまま使う
 """
@@ -361,6 +362,65 @@ def advice_panels():
         print(f'→ {OUT / name}  先端と ★ の距離 {d * 1000:.2f} mm')
 
 
+def ranking_forms():
+    """評価の設定（16 枚目）の右の図: 順位を比べる 5 つの形だけを上から（2026-11-30、ユーザー「情報量が多い」）。
+
+    crop_arm_forms.png（修論 図 4.1 (d) の切り抜き）から、比較に使わない基本形と、結果①（学習前の棄却）の修正指針の 3 形を外した。
+    描き方とリンク長の読み方は make_thesis_figures.py の fig_arm_forms と同じ（学習が読んだ XML `*_phys_arm171`）。
+    結果②・③ のくくりも図の中に描く（スライドの括弧の図形を置き直さずに済む）。
+    """
+    import xml.etree.ElementTree as ET
+    FS = 22
+    forms = [('短腕（0.5 倍）', 'short'), ('中腕（1.1 倍）', 'mid'), ('長腕（1.8 倍）', 'long'),
+             ('根元重（配分）', 'prox'), ('先端重（配分）', 'dist')]
+    groups = [('結果②', 0, 2), ('結果③', 3, 4)]
+    col = ['#888888'] + LINK_COLORS
+
+    def links(n):
+        body = ET.parse(ROOT / f'assets/mujoco_envs/tripo_arm_v2c_pj_{n}_phys_arm171.xml').getroot().find('worldbody/body')
+        out = []
+        for g in body.iter('geom'):
+            if g.get('fromto') is None:
+                continue
+            ft = list(map(float, g.get('fromto').split()))
+            out.append((float(np.linalg.norm(np.subtract(ft[3:], ft[:3]))), float(g.get('size'))))
+        return out
+
+    ys = [-0.3 * i - (0.15 if i >= 3 else 0) for i in range(len(forms))]
+    fig, a = plt.subplots(figsize=(8.6, 4.6))
+    X_VAL = 1.56
+    for y, (lab, n) in zip(ys, forms):
+        a.add_patch(plt.Circle((0, y), 0.1, color=col[0], alpha=0.6))
+        x, j = 0.0, 1
+        for L, r in links(n):
+            a.add_patch(Rectangle((x, y - r), L, 2 * r, color=col[j], alpha=0.8, lw=0))
+            for q in (x, x + L):
+                a.add_patch(plt.Circle((q, y), r, color=col[j], alpha=0.8, lw=0))
+            a.plot(x, y, 'k.', ms=5)
+            x += L; j += 1
+        a.text(-0.14, y, lab, ha='right', va='center', fontsize=FS)
+        a.text(X_VAL, y, f'{x:.3f} m', va='center', fontsize=FS)
+    for xv, lab in ((0.80, '目標 0.80 m'), (0.85, '箱 0.85 m')):
+        a.axvline(xv, color='k', ls='--' if xv == 0.80 else ':', lw=1.2)
+        a.text(xv + (-0.02 if xv == 0.80 else 0.02), 0.22, lab, ha='right' if xv == 0.80 else 'left', va='center', fontsize=FS - 2)
+    XB = 2.22
+    for lab, i0, i1 in groups:
+        y0, y1 = ys[i0] + 0.11, ys[i1] - 0.11
+        a.plot([XB, XB + 0.05, XB + 0.05, XB], [y0, y0, y1, y1], color=MUTED, lw=1.8, clip_on=False)
+        a.text(XB + 0.1, (y0 + y1) / 2, lab, va='center', fontsize=FS - 2, color='#555555', fontweight='bold')
+    a.set_xlim(-1.02, 2.62)
+    a.set_ylim(ys[-1] - 0.2, 0.36)
+    a.set_aspect('equal')
+    a.set_yticks([]); a.set_xticks([0, 0.5, 1.0, 1.5])
+    a.tick_params(labelsize=FS - 2)
+    a.set_xlabel('x [m]（根元の関節から。全関節 0°）', fontsize=FS - 2)
+    for s in ('top', 'right', 'left'):
+        a.spines[s].set_visible(False)
+    a.spines['bottom'].set_bounds(0, 1.5)   # 軸の線は目盛りの範囲だけ（形の名前の下まで引かない）
+    fig.tight_layout()
+    save(fig, 'ranking_forms.png')
+
+
 if __name__ == '__main__':
     OUT.mkdir(parents=True, exist_ok=True)
     crops()
@@ -370,3 +430,4 @@ if __name__ == '__main__':
     closed_loop()
     schedule()
     advice_panels()
+    ranking_forms()
