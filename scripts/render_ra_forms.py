@@ -10,6 +10,8 @@
 部品の腕とカプセルで並べて出す（高さは床から。部品の腕は関節 1 のサーボの原点を床から 39.1 mm に置く）。
 部品の腕はシミュレーションのモデルと台→肩の高さ・手先の形が違うので、手先と箱がぴったり接するとは限らない。
 質量: 上腕・前腕の構造（Hinge＋LEGO＋Frame）の質量を部品の mass-param から足し、build_arm3.py の json の値と並べる。
+環境変数 RA_FORMS_FS: 字の大きさに掛ける倍率（既定 1 ＝ 修論の図 4.7）。スライド用は 1.6（12-01、予備審査スライド 21 枚目の
+`docs/研究応用/執筆/使えそうな画像データ/スライド用/ra_forms_slide.png`。1 以外では題の 2 行目を「上腕 N・前腕 M mm」に縮める）。
 """
 import json
 import os
@@ -142,6 +144,9 @@ def struct_mass(parts, tag):
 
 
 def main():
+    # ⭐ 12-01（予備審査スライド 21 枚目、ユーザー「画像に入っている文字が読ませる気がない小ささなので作り直し」）:
+    #   RA_FORMS_FS で字の大きさに掛ける倍率（既定 1 ＝ 修論の図 4.7 と同じ）
+    K = float(os.environ.get('RA_FORMS_FS') or 1.0)
     out, args = sys.argv[1], sys.argv[2:]
     forms = [args[i:i + 3] for i in range(0, len(args), 3)]
     drawn = []
@@ -183,7 +188,7 @@ def main():
     x0, x1 = allx.min() - 15, allx.max() + 15
     z0, z1 = -6, allz.max() + 15
     w = 9.6 / len(drawn)              # 修論の版面に貼る図の幅は 8〜9.6 in（第4章の執筆メモ）
-    fig, axs = plt.subplots(1, len(drawn), figsize=(9.6, w * (z1 - z0) / (x1 - x0) + 1.3), dpi=300)
+    fig, axs = plt.subplots(1, len(drawn), figsize=(9.6, w * (z1 - z0) / (x1 - x0) + (1.3 if K == 1.0 else 2.0)), dpi=300)
     for ax, (label, pol, col, jx, jz, cx, cz, links, caps) in zip(np.atleast_1d(axs), drawn):
         ax.add_patch(Rectangle((x0, z0), x1 - x0, -z0, color=(0.85, 0.85, 0.82), zorder=0))
         ax.add_patch(Rectangle((cx - 30, cz - 30), 60, 60, facecolor=(0.95, 0.55, 0.45), edgecolor='k', lw=0.5, zorder=1))
@@ -194,15 +199,16 @@ def main():
         ax.plot(jx, jz, color='tab:red', lw=1.0, ls='--', zorder=3)
         ax.scatter(jx[1:-1], jz[1:-1], color='tab:red', s=8, zorder=4)
         ax.set_xlim(x0, x1); ax.set_ylim(z0, z1); ax.set_aspect('equal')
-        ax.set_title(f'{label}\n上腕 {links[0]["組めた_mm"]:.1f} mm・前腕 {links[1]["組めた_mm"]:.1f} mm', fontsize=10)
-        ax.set_xlabel('前方 [mm]', fontsize=9); ax.tick_params(labelsize=8)
-    np.atleast_1d(axs)[0].set_ylabel('高さ [mm]', fontsize=9)
+        ax.set_title(f'{label}\n上腕 {links[0]["組めた_mm"]:.1f} mm・前腕 {links[1]["組めた_mm"]:.1f} mm' if K == 1.0 else
+                     f'{label}\n上腕 {links[0]["組めた_mm"]:.1f}・前腕 {links[1]["組めた_mm"]:.1f} mm', fontsize=10 * K)   # 字を大きくしたら隣と重ならないよう短く
+        ax.set_xlabel('前方 [mm]', fontsize=9 * K); ax.tick_params(labelsize=8 * K)
+    np.atleast_1d(axs)[0].set_ylabel('高さ [mm]', fontsize=9 * K)
     from matplotlib.lines import Line2D
     fig.legend([Line2D([], [], color='tab:red', ls='--', lw=1.0), Line2D([], [], color='tab:blue', ls=':', lw=1.0),
                 Rectangle((0, 0), 1, 1, facecolor=(0.95, 0.55, 0.45), edgecolor='k', lw=0.5)],
                ['関節を結ぶ線（部品の腕）', 'シミュレーションのカプセル（同じ時刻）', '箱'],
-               loc='lower center', ncol=3, fontsize=9, frameon=False)
-    fig.tight_layout(rect=(0, 0.07, 1, 1))
+               loc='lower center', ncol=3, fontsize=9 * K, frameon=False)
+    fig.tight_layout(rect=(0, 0.07 if K == 1.0 else 0.12, 1, 1))
     fig.savefig(out)
     print('書き出した:', out)
 
