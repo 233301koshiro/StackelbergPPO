@@ -60,11 +60,11 @@ class Page:
             style = with_fs(style, fs)
         self.vertex(sid, s.get('value') if value is None else value, style, x, y, w, h)
 
-    def image(self, S, sid, cx, y):
+    def image(self, S, sid, cx, y, iw=IMG_W, ih=IMG_H):
         g = S[sid].find('mxGeometry')
         w, h = float(g.get('width')), float(g.get('height'))
-        k = min(IMG_W / w, IMG_H / h)
-        self.vertex(sid, '', S[sid].get('style'), cx - w * k / 2, y + (IMG_H - h * k) / 2, w * k, h * k)
+        k = min(iw / w, ih / h)
+        self.vertex(sid, '', S[sid].get('style'), cx - w * k / 2, y + (ih - h * k) / 2, w * k, h * k)
 
     def edge(self, eid, style, src, tgt, value=''):
         c = ET.Element('mxCell', id=eid, value=value, style=style, edge='1', parent='1', source=src, target=tgt)
@@ -113,49 +113,58 @@ def page12(S):
     return p, x1 + w1 + 5, top + ph_h + 6
 
 
+# ③ の図は字を大きくする（11-30 夜、ユーザー「画像の文字も小さいな... 絶対こんなの見えない」）。
+# 12 枚目では図の下に使える高さが約 190 pt しかなく、図は高さで縮む。旧い組み方（字 15・縦横比 1.83）では
+# スライド上の字が約 8 pt だった。字を 22 に上げ、画像の枠を低くして縦を詰める（スライド上で約 12 pt）
+FS3, CW3, GAP3 = 22, 170, 46
+BOX_W3, BOX_H3, TASK_H3 = 134, 72, 36
+IMG_W3, IMG_H3 = 130, 72
+
+
 def page3(S):
     p = Page('③')
     flow = S['e_m1_m2'].get('style')
     dot = S['d_m1'].get('style')
+    gray = with_fs(GRAY, FS3)
     top = 6
-    task_y = top + 38
-    box_y = task_y + 28 + 14
-    img_y = box_y + BOX_H + 18
-    cap_y = img_y + IMG_H + 6
-    ph_h = cap_y + 72 - top         # 棄却の説明が 3 行（11-30 夜、下の cap_fail1）なので ①② の 56 より広い
-    gap = 40                        # ③ は列が少ないので、列の間を広げて横長にする
+    task_y = top + 44
+    box_y = task_y + TASK_H3 + 12
+    img_y = box_y + BOX_H3 + 26     # 「棄却」の字が画像の上辺にかからない間
+    cap_y = img_y + IMG_H3 + 6
+    ph_h = cap_y + 3 * 30 + 6 - top  # 棄却の説明が 3 行（下の cap_fail1）
     c_in = 5
-    x_ph = c_in + CW + gap - PAD
-    w_ph = 2 * CW + gap + 2 * PAD
+    PAD = 22                        # 棄却の説明（3 行）が段の枠の線に触れない余白
+    x_ph = c_in + CW3 + GAP3 - PAD
+    w_ph = 2 * CW3 + GAP3 + 2 * PAD
     c_gate = x_ph + PAD
-    c_m6 = c_gate + CW + gap
-    c_out = x_ph + w_ph + gap - PAD
-    p.copy_vertex(S, 'ph2', x_ph, top, w_ph, ph_h, fs=18)
+    c_m6 = c_gate + CW3 + GAP3
+    c_out = x_ph + w_ph + GAP3 - PAD
+    p.copy_vertex(S, 'ph2', x_ph, top, w_ph, ph_h, fs=FS3 + 2)
     # 左: ② の出力（段の外。灰色）
-    p.vertex('in_model', '② のモデル', GRAY, c_in + (CW - BOX_W) / 2, box_y, BOX_W, BOX_H)
-    p.image(S, 'img_m5', c_in + CW / 2, img_y)
-    p.copy_vertex(S, 'cap_m5', c_in, cap_y, CW, 40)
+    p.vertex('in_model', '② のモデル', gray, c_in + (CW3 - BOX_W3) / 2, box_y, BOX_W3, BOX_H3)
+    p.image(S, 'img_m5', c_in + CW3 / 2, img_y, IMG_W3, IMG_H3)
+    p.copy_vertex(S, 'cap_m5', c_in - 10, cap_y, CW3 + 20, 40, fs=FS3)
     p.edge('d_in', dot, 'in_model', 'img_m5')
     # ③ の中: 第1層 → 同時最適化（タスクが入る）
-    p.copy_vertex(S, 'gate', c_gate + (CW - 112) / 2, box_y - 6, 112, BOX_H + 12, fs=14)
-    p.copy_vertex(S, 'm6', c_m6 + (CW - BOX_W) / 2, box_y, BOX_W, BOX_H)
-    p.copy_vertex(S, 'task', c_m6 + (CW - 76) / 2, task_y, 76, 28)
-    p.image(S, 'img_fail1', c_gate + CW / 2, img_y)
+    p.copy_vertex(S, 'gate', c_gate + (CW3 - 136) / 2, box_y - 8, 136, BOX_H3 + 16, fs=FS3 - 2)
+    p.copy_vertex(S, 'm6', c_m6 + (CW3 - BOX_W3) / 2, box_y, BOX_W3, BOX_H3, fs=FS3)
+    p.copy_vertex(S, 'task', c_m6 + (CW3 - 96) / 2, task_y, 96, TASK_H3, fs=FS3)
+    p.image(S, 'img_fail1', c_gate + CW3 / 2, img_y, IMG_W3, IMG_H3)
     # 修正指針は「この腕で何ができるか」の言い方にそろえる（11-30 夜、ユーザー「12枚目の例の言い方もそろえて」→「それぞれ作り直そう」。
     # スライドの作り方 §7）。全体図（SRC）はユーザーの手直しなので書き換えず、ここで字だけ上書きする
-    p.copy_vertex(S, 'cap_fail1', c_gate - 6, cap_y, CW + 12, 60,
-                  value='棄却して修正指針<br>「この腕を 1.99 倍に<br>すれば届く」')
-    p.image(S, 'img_m6', c_m6 + CW / 2, img_y)
-    p.copy_vertex(S, 'cap_m6', c_m6, cap_y, CW, 40)
+    p.copy_vertex(S, 'cap_fail1', c_gate - 2, cap_y, CW3 + 4, 3 * 30,
+                  value='棄却して修正指針<br>「この腕を 1.99 倍に<br>すれば届く」', fs=FS3)
+    p.image(S, 'img_m6', c_m6 + CW3 / 2, img_y, IMG_W3, IMG_H3)
+    p.copy_vertex(S, 'cap_m6', c_m6 - 10, cap_y, CW3 + 20, 60, fs=FS3)
     # 右: ④ へ（段の外。灰色）
-    p.vertex('out_diag', '④ 診断と<br>修正指針へ', GRAY, c_out + (CW - BOX_W) / 2, box_y, BOX_W, BOX_H)
+    p.vertex('out_diag', '④ 診断と<br>修正指針へ', gray, c_out + (CW3 - BOX_W3) / 2, box_y, BOX_W3, BOX_H3)
     p.edge('e_in_gate', flow, 'in_model', 'gate')
     p.edge('e_gate_m6', flow, 'gate', 'm6')
     p.edge('e_m6_out', flow, 'm6', 'out_diag')
     p.edge('e_task_m6', S['e_task_m6'].get('style'), 'task', 'm6')
-    p.edge('d_fail1', with_fs(S['d_fail1'].get('style')), 'gate', 'img_fail1', value='棄却')
+    p.edge('d_fail1', with_fs(S['d_fail1'].get('style'), FS3), 'gate', 'img_fail1', value='棄却')
     p.edge('d_m6', dot, 'm6', 'img_m6')
-    return p, c_out + CW + 5, top + ph_h + 6
+    return p, c_out + CW3 + 5, top + ph_h + 6
 
 
 def main():
