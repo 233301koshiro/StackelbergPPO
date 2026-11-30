@@ -1528,6 +1528,45 @@ def _has_unreached(groups):
 ICON = {'fatal': '❌', 'warn': '⚠️ ', 'ok': '✅', 'info': '  '}
 
 
+def statics_after_scale(xml_path, scale, task, target, **kw):
+    """倍率の助言どおりに腕全体を伸ばした形へ、第1層の静力学を掛け直す（2026-11-30、ユーザー「直そう」）。
+
+    ⭐ なぜ要るか: 倍率の助言は幾何（届くか）だけから出す。伸ばすとリンクの自重とそのモーメントの腕が増えるので、
+      届かせる倍率に伸ばした形が、目標で荷重を支えられなくなることがある。そのとき助言は
+      「届くことと支えることが両立しない」＝腕全体を伸ばす直し方は無い、と言わなければならない。
+      例: 縦型 `e2e_a1v_phys_arm171` の 0.5 倍は目標 (0.8, 0, 0.6) に届かず 4.34 倍の助言が出る。伸ばした形は
+      荷物 17 kg なら肩 149.6 N·m で支えられ、18 kg なら 157.5 N·m で支えられない。元の短い形では荷物だけのトルク
+      141 N·m しか数えないので、この掛け直しが無いと 18 kg を見逃す（`--self-check` で固定）。
+    伸ばし方は `make_scaled_arm.py` と同じ関数（ファイルは一時ディレクトリにだけ作る）。返り値は `layer1_statics` と同じ。
+    """
+    import tempfile
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from make_scaled_arm import scale_xml_text
+    text, _, _ = scale_xml_text(open(xml_path, encoding='utf-8').read(), float(scale))
+    with tempfile.TemporaryDirectory() as td:
+        p = os.path.join(td, 'scaled.xml')
+        with open(p, 'w', encoding='utf-8') as f:
+            f.write(text)
+        chain = parse_statics_chain(p)
+    return layer1_statics(chain, task, target, **kw)
+
+
+def scaled_statics_findings(scale, F, fatal, info):
+    """`statics_after_scale` の結果を、助言を受けての所見 1 つにする。(所見, 両立しないか)。"""
+    checked = any(k in info for k in ('exact', 'payload', 'spring'))
+    if fatal:
+        first = next((m for k, m in F if k == 'fatal'), '').splitlines()[0]
+        return ('fatal', f'**届かせる倍率 {scale:.2f} 倍に腕全体を伸ばすと、目標で荷重を支えられません**（伸ばした形の静力学: {first}）。\n'
+                         f'      伸ばすとリンクの自重とそのモーメントの腕が増えるためです。\n'
+                         f'      → **腕全体を伸ばす直し方では、届くことと支えることが両立しません。**'
+                         f'目標を根元へ近づける・荷物を軽くする・駆動器を替える、のどれかと組み合わせてください'), True
+    if checked:
+        first = next((m for k, m in F if k == 'ok'), '').splitlines()[0]
+        return ('ok', f'届かせる倍率 {scale:.2f} 倍に伸ばした形でも、静力学は通ります（{first}）'), False
+    return ('info', f'届かせる倍率 {scale:.2f} 倍に伸ばした形にも、静力学で効く荷重はありません'
+                    f'（関節の軸が鉛直の水平の腕などで、自重が関節のトルクにならない）'), False
+
+
 def report(title, groups):
     print(f'\n{"="*72}\n  診断レポート: {title}\n{"="*72}')
     for name, findings in groups:
@@ -1601,6 +1640,35 @@ def self_check():
     _, fp, _ = layer1_statics(parse_statics_chain(_os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))),
                               ASSET_DIR, 'e2e_b1.xml')), 'pusher', None, length_frozen=True, fix_base=False, gear_ub=150.0)
     assert not fp, '⛔ 荷重の無い水平の押しを静力学で棄却している'
+
+    # ⑤ ⭐ 2026-11-30: 倍率の助言どおりに伸ばした形へ静力学を掛け直す（届くことと支えることが両立しない例を見逃さない）
+    import tempfile as _tf
+    _saved_advice = list(ADVICE)                  # 下の表示が ③ の助言を使うので、終わったら戻す
+    sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+    from make_scaled_arm import scale_xml_text
+    _src = _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), ASSET_DIR, 'e2e_a1v_phys_arm171.xml')
+    _tgt = np.array([0.8, 0.0, 0.6])
+    with _tf.TemporaryDirectory() as _td:
+        _half = _os.path.join(_td, 'half.xml')
+        open(_half, 'w', encoding='utf-8').write(scale_xml_text(open(_src, encoding='utf-8').read(), 0.5)[0])
+        ADVICE.clear()
+        _, _fh = layer1(parse_arm_xml(_half), 'reach', _tgt, True)
+        assert _fh and abs(max(ADVICE) - 4.34) < 1e-9, ('⛔ 縦型の 0.5 倍の助言が 4.34 倍でない', ADVICE)
+        _k = dict(length_frozen=True, fix_base=True, gear_ub=150.0)
+        _, _f0, _ = layer1_statics(parse_statics_chain(_half), 'reach', _tgt, payload=18.0, **_k)
+        assert not _f0, '⛔ 短い形のまま（荷物だけ 141 N·m）で 18 kg を棄却している。この検査の前提が変わった'
+        _r = {}
+        for _mp in (17.0, 18.0):
+            _F, _fat, _inf = statics_after_scale(_half, max(ADVICE), 'reach', _tgt, payload=_mp, **_k)
+            _r[_mp] = (scaled_statics_findings(max(ADVICE), _F, _fat, _inf)[1], float(_inf['payload']['tau']))
+        assert not _r[17.0][0] and abs(_r[17.0][1] - 149.64) < 0.05, ('⛔ 17 kg は 4.34 倍で両立するはず（肩 149.6 N·m）', _r)
+        assert _r[18.0][0] and abs(_r[18.0][1] - 157.48) < 0.05, ('⛔ 18 kg は 4.34 倍で両立しないはず（肩 157.5 N·m）', _r)
+        # 水平の腕は自重が関節のトルクにならないので、伸ばしても何も言わない
+        _F, _fat, _inf = statics_after_scale(_os.path.join(_os.path.dirname(_src), 'e2e_b1.xml'), 1.99, 'pusher', None,
+                                             length_frozen=True, fix_base=False, gear_ub=150.0)
+        assert scaled_statics_findings(1.99, _F, _fat, _inf)[0][0] == 'info', '⛔ 水平の腕を伸ばした形に静力学の所見を出している'
+    ADVICE[:] = _saved_advice
+    print('✅ 倍率の助言の後の静力学: 縦型 0.5 倍 → 4.34 倍で 17 kg は両立（149.6 N·m）・18 kg は両立しない（157.5 N·m）、水平の腕は対象外')
 
     print('✅ Bug 50 回帰テスト 3 項目すべて通過')
     print('✅ 9-368 静力学: 荷物 10 kg を通し 20 kg を棄却（荷重だけ・自重込みとも）、ばね k 900 の下界 209.25 N·m（9-354）・'
@@ -1829,6 +1897,17 @@ def main():
                                     pipe_wall=float(pipe_wall or 0.0), pipe_rho=pipe_rho)
     groups.append(('第1層（静力学）: 関節トルクの上限で、目標でタスクの荷重を支えられるか（学習不要）', fs))
     fatal = fatal or fatal_s
+    # ⭐ 2026-11-30: 倍率の助言を出したら、その倍率に伸ばした形へ静力学を掛け直す（`statics_after_scale` の docstring）
+    incompatible = False
+    if ADVICE:
+        _sf, _sfat, _sinfo = statics_after_scale(
+            os.path.join(ASSET_DIR, f'{args.xml}.xml'), max(ADVICE), args.task, args.target if args.task == 'reach' else None,
+            length_frozen=length_frozen, fix_base=fix_base, gear_ub=float(gear_ub),
+            gear_fixed=GEAR_FIXED, size_spec=size_spec, ext_free=ext_free, offset_type=offset_type,
+            payload=float(payload or 0.0), spring=spring, mu=(STATIC_MU if mu is None else mu),
+            pipe_wall=float(pipe_wall or 0.0), pipe_rho=pipe_rho)
+        _finding, incompatible = scaled_statics_findings(max(ADVICE), _sf, _sfat, _sinfo)
+        fs.append(_finding)
 
     if run:
         groups += _run_layers23(run, args.task, geo, args.target)
@@ -1837,6 +1916,8 @@ def main():
     print()
     if fatal:
         print('  → 総合判定: **この形ではタスクを達成できません。** 上の指摘に沿って形を直してください。')
+        if incompatible:
+            print('  　　ただし**届かせる倍率に伸ばすと荷重を支えられないので、腕全体を伸ばすだけでは直りません**（静力学の最後の所見）。')
     else:
         print('  → 総合判定: **設計図の形には**幾何的な障害はありません。')
         # ⭐ 9-216: 第2層が「学習後の形では横から打てない」と報告していたら添える。

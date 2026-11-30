@@ -25,6 +25,44 @@ ENVS = os.path.join(ROOT, 'assets', 'mujoco_envs')
 
 FROMTO = re.compile(
     r'(fromto=")([-\d.eE]+) +([-\d.eE]+) +([-\d.eE]+) +([-\d.eE]+) +([-\d.eE]+) +([-\d.eE]+)(")')
+# ⚠️ Bug 23（2026-08-10）: geom の fromto だけを伸ばすと、関節の取り付け位置
+# （子 body の pos）が元のまま残り、リンクが重なった形態になる。MuJoCo の運動学は
+# body pos の連鎖で決まるため、見た目だけ伸びて**実効リーチは伸びない**。
+# 腕の body（name が数字）の pos も同じ倍率でスケールする。
+# 根元 body "0"（ベース設置高さ）と cube は対象外。
+BODYPOS = re.compile(r'(<body name=")(\d+)("\s+pos=")([-\d.eE ]+)(")')
+
+
+def scale_xml_text(text, scale, label=None):
+    """XML の本文のリンク長だけを scale 倍にした本文を返す（本文, 前のリンク長, 後のリンク長）。
+
+    `diagnose_morphology.py` が、倍率の助言どおりに伸ばした形へ静力学を掛け直すときにも使う
+    （2026-11-30、ユーザー「直そう」。ファイルを作らずに同じ伸ばし方をするため）。
+    """
+    before, after = [], []
+
+    def sub(m):
+        vals = [float(m.group(i)) for i in range(2, 8)]
+        before.append(sum(v * v for v in vals[3:]) ** 0.5)
+        vals = [v * scale for v in vals]
+        after.append(sum(v * v for v in vals[3:]) ** 0.5)
+        body = ' '.join(f'{v:.6f}' for v in vals[:3]) + '  ' + \
+               ' '.join(f'{v:.6f}' for v in vals[3:])
+        return m.group(1) + body + m.group(8)
+
+    text = FROMTO.sub(sub, text)
+
+    def sub_pos(m):
+        if m.group(2) == '0':
+            return m.group(0)
+        vals = [float(v) * scale for v in m.group(4).split()]
+        return m.group(1) + m.group(2) + m.group(3) + \
+            ' '.join(f'{v:.6f}' for v in vals) + m.group(5)
+
+    text = BODYPOS.sub(sub_pos, text)
+    if label is not None:
+        text = re.sub(r'(<mujoco model=")[^"]*(")', rf'\g<1>3-joint_serial_arm_({label})\g<2>', text, count=1)
+    return text, before, after
 
 
 def main():
@@ -41,39 +79,8 @@ def main():
     if os.path.exists(dst):
         raise SystemExit(f'出力先が既にある（上書きしない）: {dst}')
 
-    text = open(src, encoding='utf-8').read()
-    before, after = [], []
-
-    def sub(m):
-        vals = [float(m.group(i)) for i in range(2, 8)]
-        before.append(sum(v * v for v in vals[3:]) ** 0.5)
-        vals = [v * args.scale for v in vals]
-        after.append(sum(v * v for v in vals[3:]) ** 0.5)
-        body = ' '.join(f'{v:.6f}' for v in vals[:3]) + '  ' + \
-               ' '.join(f'{v:.6f}' for v in vals[3:])
-        return m.group(1) + body + m.group(8)
-
-    text = FROMTO.sub(sub, text)
-
-    # ⚠️ Bug 23（2026-08-10）: geom の fromto だけを伸ばすと、関節の取り付け位置
-    # （子 body の pos）が元のまま残り、リンクが重なった形態になる。MuJoCo の運動学は
-    # body pos の連鎖で決まるため、見た目だけ伸びて**実効リーチは伸びない**。
-    # 腕の body（name が数字）の pos も同じ倍率でスケールする。
-    # 根元 body "0"（ベース設置高さ）と cube は対象外。
-    BODYPOS = re.compile(r'(<body name=")(\d+)("\s+pos=")([-\d.eE ]+)(")')
-
-    def sub_pos(m):
-        if m.group(2) == '0':
-            return m.group(0)
-        vals = [float(v) * args.scale for v in m.group(4).split()]
-        return m.group(1) + m.group(2) + m.group(3) + \
-            ' '.join(f'{v:.6f}' for v in vals) + m.group(5)
-
-    text = BODYPOS.sub(sub_pos, text)
-
-    text = re.sub(r'(<mujoco model=")[^"]*(")',
-                  rf'\g<1>3-joint_serial_arm_({args.name}, {args.scale}x_of_{args.base})\g<2>',
-                  text, count=1)
+    text, before, after = scale_xml_text(open(src, encoding='utf-8').read(), args.scale,
+                                         f'{args.name}, {args.scale}x_of_{args.base}')
     open(dst, 'w', encoding='utf-8').write(text)
 
     print(f'[write] assets/mujoco_envs/{args.name}.xml')
