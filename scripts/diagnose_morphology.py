@@ -282,7 +282,9 @@ def scale_advice(need):
     要請するのも「判定を覆すのに必要な**最小の**変更」であり、
     理論上の要件と実験結果がここで一致した（第2章 2.4）。
     """
-    _s = math.ceil(need * 100) / 100
+    # ⚠️ 2026-11-30（Bug 118 の残り（ホッケー））: 0.01 刻みの値をそのまま渡すと、1.09 × 100 = 109.00000000000001 で
+    #   1.10 に切り上がる（狙える向きの助言が 1.09 倍で通るのに 1.10 倍と答えた）。浮動小数点の誤差だけを許す
+    _s = math.ceil(need * 100 - 1e-9) / 100
     ADVICE.append(_s)
     return _s
     ADVICE.append(_s)
@@ -556,7 +558,7 @@ def shot_directions(puck, goal_x, goal_half_y, walls_y):
 
 
 def strikeable(lengths, ranges_deg, d_strike, puck, dirs, puck_z,
-               floor_z=None, yaw_root=False, base_z=0.0):
+               floor_z=None, yaw_root=False, base_z=0.0, stop_at_first=False):
     """パックを `dirs` のどれかへ飛ばせる打点に届くか。
 
     打点 S = P − d_strike·û（先端は飛ばしたい向きの**反対側**に触れる）。
@@ -564,6 +566,7 @@ def strikeable(lengths, ranges_deg, d_strike, puck, dirs, puck_z,
     「判定できたか」と余裕をそのまま使う（9-78 の設計）。
 
     返り値: (届く向きの数, 全向き数, 1 つでも届くのに要る最小の水平距離)
+    `stop_at_first`: 届く向きが 1 つ見つかったら数えるのをやめる（倍率の二分探索用。届く向きの数と距離は途中までの値）
     """
     # ⭐⭐ 9-216: 2 つの前提を**別々のスイッチ**にした（効果を分けて測るため）。
     #   `yaw_root`: 根元の関節が鉛直軸なら、根元リンクは**倒れずに肩の高さを上げるだけ**。
@@ -584,6 +587,8 @@ def strikeable(lengths, ranges_deg, d_strike, puck, dirs, puck_z,
         if (not done) or reach:
             ok += 1
         need = min(need, d)
+        if stop_at_first and ok:
+            break
     return ok, len(dirs), need
 
 
@@ -916,7 +921,7 @@ def layer1(geo, task, target, length_frozen=True, spread_y=0.0, offset_half=OFFS
                 f'ゴール口は x={goal_x:.2f}・|y|≤{goal_half_y:.2f}、側壁の内面は y=±{walls_y[0]:.2f}。\n'
                 f'      打点はパック中心から {d_strike:.3f} m'
                 f'（パック半幅 {half:.3f} ＋ 先端半径 {r_tip:.3f}）'))
-            worst_need, worst_y, n_blocked = 0.0, None, 0
+            worst_need, worst_y, n_blocked, blocked_ys = 0.0, None, 0, []
             for y in ys:
                 puck = np.array([cpos[0], y], dtype=float)
                 dirs = shot_directions(puck, goal_x, goal_half_y, walls_y)
@@ -926,6 +931,7 @@ def layer1(geo, task, target, length_frozen=True, spread_y=0.0, offset_half=OFFS
                                            d_strike, puck, dirs, float(cpos[2]))
                 if ok == 0:
                     n_blocked += 1
+                    blocked_ys.append(y)
                     if need > worst_need:
                         worst_need, worst_y = need, y
                 else:
@@ -933,12 +939,54 @@ def layer1(geo, task, target, length_frozen=True, spread_y=0.0, offset_half=OFFS
                         f'パック y={y:+.2f}: 狙える {tot} 通りのうち **{ok} 通り**に当てられます'))
             if n_blocked:
                 fatal = True
+                # ⭐ 2026-11-30（Bug 118 の残り（ホッケー））: 倍率の助言は**この判定そのもの**を倍率について二分探索する。
+                #   ⛔ 旧は `_adv(worst_need)` で、打点の距離を上の非平面の水平到達限界（目標の高さでの値）で割っていた。
+                #   この判定は 4 本を 1 つの平面の鎖として見ており、腕の扱いが助言と違った。`e2e_hockey_s035`（±0.25）は
+                #   この判定だけなら 1.05 倍で通るのに 1.56 倍と答え、最後の助言（最大値）を押し上げていた
+                #   （伸ばした XML は B の 1.29 倍で全体が通る）。`make_scaled_arm.py` はリンク長と取り付け位置だけを伸ばし、
+                #   パックの位置・先端の半径は動かさないので、リンク長に倍率を掛けるのと伸ばした XML を読み直すのは同じ。
+                #   助言は 0.01 刻みに切り上げるので、倍率は 0.01 刻みの整数で扱う（下の探し方）。
+                #   棄却された位置を先に試すので、届かない倍率は 1 か所目で打ち切る
+                _rng_h = geo.get('ranges') or []
+                _ys_h = sorted(ys, key=lambda _y: 0 if _y in blocked_ys else 1)
+
+                def _strike_all(k):
+                    _L = [l * k / 100.0 for l in lengths]
+                    for _y in _ys_h:
+                        _pk = np.array([cpos[0], _y], dtype=float)
+                        _ok, _, _ = strikeable(_L, _rng_h, d_strike, _pk,
+                                               shot_directions(_pk, goal_x, goal_half_y, walls_y), float(cpos[2]),
+                                               stop_at_first=True)
+                        if _ok == 0:
+                            return False
+                    return True
+                #   ⚠️ 通る倍率は区間で、伸ばしすぎると打てなくなる（可動域で肘が曲がりきらず、内側の穴も倍率とともに広がる。
+                #   `rrbot_arm2` は 1.25〜1.90 倍だけ通る）。上端だけ見て「無い」とは言えないので、下から 0.05 刻みで最初に
+                #   通る倍率を探し、手前との間を 0.01 刻みで詰める。上限は B と同じ 4 倍。幅 0.05 未満の窓は見落としうるが、
+                #   助言が出ないだけで棄却は変わらない
+                _lo, _hi = 100, None          # 1.00 倍は棄却済み
+                for _k in range(105, 401, 5):
+                    if _strike_all(_k):
+                        _hi = _k
+                        break
+                    _lo = _k
+                if _hi is not None:
+                    while _hi - _lo > 1:
+                        _mid = (_lo + _hi) // 2
+                        if _strike_all(_mid):
+                            _hi = _mid
+                        else:
+                            _lo = _mid
+                    _how_h = f'腕全体を **{scale_advice(_hi / 100.0):.2f} 倍**に伸ばすと、どの位置でも狙える向きが 1 つ以上できます'
+                else:
+                    _how_h = ('⛔ **4 倍まで伸ばしても、狙える向きが 1 つも無い位置が残ります**'
+                              '（伸ばすと内側の穴も広がるので、伸ばすほど打てるとは限りません）')
                 findings.append(('fatal',
                     f'**この形態では、パックを狙える向きへ打ち出せません**'
                     f'（{n_blocked}/{len(ys)} の位置で、ゴールへ通る向きが 1 つも作れない）。\n'
-                    f'      届く範囲は {r_max:.3f} m ですが、打点は最も近いものでも'
-                    f' **{worst_need:.3f} m** 先です（パック y={worst_y:+.2f}）。\n'
-                    f'      → 腕全体を **{_adv(worst_need)} 倍**に伸ばしてください。\n'
+                    f'      打点は最も近いものでも **{worst_need:.3f} m** 先です（パック y={worst_y:+.2f}。'
+                    f'この判定は腕を 1 つの平面の鎖として見ます。長さの総和 {sum(lengths):.3f} m、可動域込み）。\n'
+                    f'      → {_how_h}。\n'
                     f'      　（届くだけでは足りません。**飛ばしたい向きの反対側に回り込む**必要があります）'))
 
     elif task == 'pusher':
@@ -1669,7 +1717,13 @@ def statics_after_scale(xml_path, scale, task, target, **kw):
 
 def scaled_statics_findings(scale, F, fatal, info):
     """`statics_after_scale` の結果を、助言を受けての所見 1 つにする。(所見, 両立しないか)。"""
-    checked = any(k in info for k in ('exact', 'payload', 'spring'))
+    # ⛔ 2026-11-30（Bug 119）: 旧は `k in info` で、逆運動学が姿勢を 1 つも見つけないと `info['exact'] = None` が入り、
+    #   「確かめた」扱いで 'ok' の所見を探して IndexError で落ちていた（`e2e_b1v` の到達、1.21 倍）
+    checked = any(info.get(k) is not None for k in ('exact', 'payload', 'spring'))
+    if not fatal and not checked and 'exact' in info:
+        return ('warn', f'届かせる倍率 {scale:.2f} 倍に伸ばした形で、静力学の逆運動学は目標に届く姿勢を見つけられませんでした。\n'
+                        f'      **伸ばした形の静力学は判定していません**（第1層の幾何は棄却の側だけが確実なので、'
+                        f'通っても届く姿勢があるとは限りません）'), False
     if fatal:
         first = next((m for k, m in F if k == 'fatal'), '').splitlines()[0]
         return ('fatal', f'**届かせる倍率 {scale:.2f} 倍に腕全体を伸ばすと、目標で荷重を支えられません**（伸ばした形の静力学: {first}）。\n'
@@ -1791,6 +1845,10 @@ def self_check():
         _F, _fat, _inf = statics_after_scale(_os.path.join(_os.path.dirname(_src), 'e2e_b1.xml'), 1.99, 'pusher', None,
                                              length_frozen=True, fix_base=False, gear_ub=150.0)
         assert scaled_statics_findings(1.99, _F, _fat, _inf)[0][0] == 'info', '⛔ 水平の腕を伸ばした形に静力学の所見を出している'
+        # Bug 119: 伸ばした形で逆運動学が姿勢を見つけないとき（e2e_b1v の 1.21 倍）は、落ちずに「判定していない」と言う
+        _F, _fat, _inf = statics_after_scale(_os.path.join(_os.path.dirname(_src), 'e2e_b1v.xml'), 1.21, 'reach', [0.8, 0.0, 0.15], **_k)
+        assert _inf.get('exact', 0) is None and scaled_statics_findings(1.21, _F, _fat, _inf)[0][0] == 'warn', \
+            '⛔ 逆運動学が姿勢を見つけない伸ばした形の扱いが違う（Bug 119）'
     ADVICE[:] = _saved_advice
 
     # ⑥ ⭐ 2026-11-30（Bug 118 の残り（zxxz））: 先端のねじれの関節のリンクは柱ではなく前のリンクの延長。
@@ -1811,6 +1869,34 @@ def self_check():
     assert not _fzp, '⛔ zxxz の押し（名目の位置で触れられる）を棄却している（B が最も手前の 1 点しか見ていない、Bug 118 の残り（zxxz））'
     print('✅ ねじれの関節と押しの触れうる位置（Bug 118 の残り（zxxz））: zxxz は柱 0.2195 m・先端のリンクを前の延長にして、'
           '到達（順運動学で 5.4 mm）と押し（名目の位置で 5 mm）を通す')
+
+    # ⑦ ⭐ 2026-11-30（Bug 118 の残り（ホッケー））: 狙える向きの助言は、その判定そのものを倍率で二分探索する。
+    #   `e2e_hockey_s035`（パック ±0.25）は狙える向きだけなら 1.05 倍、可動域（B）を含めた全体は 1.29 倍で通る。
+    #   旧は非平面の水平到達限界で割って 1.56 倍と答え、最後の助言（最大値）が 1.56 倍になっていた
+    _hk = _os.path.join(_os.path.dirname(_src), 'e2e_hockey_s035.xml')
+
+    def _hk_judge(path):
+        _g = parse_arm_xml(path)
+        _c = np.array(list(map(float, _g['cube']['pos'])), dtype=float)
+        _d, _rr = float(_g['cube']['half']) + tip_radius(_g), float(np.linalg.norm(_c[:2]))
+        _c[:2] *= (_rr - _d) / _rr            # main() と同じ: 目標は打点（パック中心より d_strike 手前）
+        _sv = list(ADVICE)
+        ADVICE.clear()
+        _F, _f = layer1(_g, 'hockey', _c, True, spread_y=0.25)
+        _adv_h = list(ADVICE)
+        ADVICE[:] = _sv
+        return _F, _f, _adv_h
+    _F, _f, _adv_h = _hk_judge(_hk)
+    _strike_msg = next((m for k, m in _F if k == 'fatal' and '狙える向き' in m), '')
+    assert _f and '**1.05 倍**' in _strike_msg and max(_adv_h) == 1.29, \
+        ('⛔ e2e_hockey_s035 の助言が 狙える向き 1.05 倍・全体 1.29 倍 でない（Bug 118 の残り（ホッケー）の再発）', _adv_h)
+    with _tf.TemporaryDirectory() as _td:
+        for _sc, _want in ((1.29, False), (1.28, True)):
+            _p = _os.path.join(_td, f'hk{_sc}.xml')
+            open(_p, 'w', encoding='utf-8').write(scale_xml_text(open(_hk, encoding='utf-8').read(), _sc)[0])
+            assert _hk_judge(_p)[1] == _want, f'⛔ e2e_hockey_s035 を {_sc} 倍に伸ばした形の判定が {"棄却" if not _want else "通過"}（助言が最小で十分でない）'
+    print('✅ ホッケーの倍率の助言（Bug 118 の残り（ホッケー））: e2e_hockey_s035（±0.25）は狙える向き 1.05 倍・全体 1.29 倍'
+          '（1.29 倍に伸ばすと通り 1.28 倍では棄却）')
 
     print(f'✅ 倍率の助言（Bug 118）と、その後の静力学（Bug 117）: 縦型 0.5 倍 → 1.76 倍（伸ばすと通り 1.75 倍では棄却）、18 kg は両立（147.9 N·m）・19 kg は両立しない（{_r[19.0][1]:.1f} N·m）、水平の腕は対象外')
 
