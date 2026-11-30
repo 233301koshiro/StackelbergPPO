@@ -543,9 +543,11 @@ def payload_side():
     tip = p
     assert np.linalg.norm(tip - tgt[[0, 2]]) < 2e-3, (tip, tgt)
 
-    fig = plt.figure(figsize=(7.6, 3.5), dpi=DPI)
+    # 右の空き（荷物より右）はスライドで切り抜かれていたので図の側で詰め、字を上げた（2026-11-30 夜、ユーザー「18pのアームの画像の中の字を大きくして」）。
+    # 1 インチ＝0.25 m のまま範囲から大きさを決める。右の列の幅（約 3.3M EMU）に貼ると字はスライド上で約 14〜15 pt
+    X0, X1, Z0, Z1 = -0.62, 1.0, -0.06, 0.82
+    fig = plt.figure(figsize=((X1 - X0) * 4, (Z1 - Z0) * 4), dpi=DPI)
     ax = fig.add_axes([0, 0, 1, 1])
-    X0, X1, Z0, Z1 = -0.52, 1.38, -0.06, 0.82
     ax.add_patch(FancyBboxPatch((X0 + 0.01, Z0 + 0.01), X1 - X0 - 0.02, Z1 - Z0 - 0.02,
                                 boxstyle='round,pad=0,rounding_size=0.03', fc='#e7e9ee', ec='none'))
     ax.plot([X0 + 0.06, X1 - 0.06], [0, 0], color='#9ca3af', lw=2)                      # 床
@@ -555,11 +557,11 @@ def payload_side():
         F.capsule(ax, a_, b_, r, c)
     ax.plot([tgt[0]], [tgt[2]], marker='*', ms=26, color='#f59f00', mec='#a86a00', mew=1.5, zorder=6)
     # 荷物: 先端から下げた箱と、重さの矢印
-    bw, bh, gap = 0.17, 0.13, 0.07
+    bw, bh, gap = 0.27, 0.13, 0.07
     bx, bz = tip[0] - bw / 2, tip[1] - gap - bh
     ax.plot([tip[0], tip[0]], [tip[1], bz + bh], color=INK, lw=1.5, zorder=4)
     ax.add_patch(Rectangle((bx, bz), bw, bh, fc='#374151', ec='none', zorder=5))
-    ax.text(tip[0], bz + bh / 2, '20 kg', color='white', fontsize=19, fontweight='bold', ha='center', va='center', zorder=6)
+    ax.text(tip[0], bz + bh / 2, '20 kg', color='white', fontsize=25, fontweight='bold', ha='center', va='center', zorder=6)
     arrow(ax, (tip[0], bz - 0.01), (tip[0], bz - 0.17), color=NG, lw=3, ms=22)
     # 肩のトルク
     # 肩が荷物と腕を持ち上げる向き（反時計回り）の弧。肩を中心に、右下から左上へ
@@ -568,8 +570,8 @@ def payload_side():
     ax.plot(sh[0] + R * np.cos(tt[:-3]), sh[1] + R * np.sin(tt[:-3]), color=NG, lw=3, zorder=7)
     arrow(ax, (sh[0] + R * np.cos(tt[-4]), sh[1] + R * np.sin(tt[-4])), (sh[0] + R * np.cos(t1), sh[1] + R * np.sin(t1)),
           color=NG, lw=3, ms=22)
-    ax.text(sh[0] - 0.47, sh[1] + 0.29, f'肩 {pay["tau"]:.0f} N·m', color=NG, fontsize=20, fontweight='bold', va='center')
-    ax.text(sh[0] - 0.47, sh[1] + 0.17, f'上限 {pay["lim"]:.0f}', color=MUTED, fontsize=18, va='center')
+    ax.text(X0 + 0.05, sh[1] + 0.31, f'肩 {pay["tau"]:.0f} N·m', color=NG, fontsize=27, fontweight='bold', va='center')
+    ax.text(X0 + 0.05, sh[1] + 0.16, f'上限 {pay["lim"]:.0f}', color=MUTED, fontsize=25, va='center')
     ax.set_xlim(X0, X1); ax.set_ylim(Z0, Z1)
     ax.set_aspect('equal'); ax.set_axis_off()
     save(fig, 'payload_side.png')
