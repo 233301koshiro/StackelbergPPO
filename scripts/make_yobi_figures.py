@@ -19,6 +19,7 @@
     ranking_forms.png      評価の設定（16 枚目）の右: 順位を比べる 5 つの形だけ（crop_arm_forms から基本形と結果①の 3 形を外し、結果②③のくくりを図に描いた。2026-11-30）
     pair_forms.png         結果③（20 枚目）の左: 根元重と先端重の 2 つの形だけ（字の塊を置き換えた。2026-11-30）
     ranking_bands.png      結果②（19 枚目）の右: 中腕と長腕の 3 シードの帯（修論 図 4.4 を字を大きくして描き直した。2026-11-30）
+    freeze_bands.png       前提の枚（結果①の前）の右: 押し・中腕の形も最適化 対 形を凍結の 3 シードの帯（修論 fig_r1r2_dots の (a) を字を大きくして描き直した。2026-11-30）
     payload_side.png       結果①の 2 枚目（18 枚目）の右: 縦型の腕を横から見た図。第1層の静力学が選んだ姿勢と肩のトルク 163 N·m、先端の荷物 20 kg（2026-11-30）
     advice_short.png / advice_199.png  結果③（19 枚目）の左の 3 段の箱の横に置く、短腕と 1.99 倍の腕を真上から見た図（2026-11-19、ユーザー「全体図を小さく乗せても修正指針をやっている状況が読みにくい」）。
                            実測の姿勢（先端が ★ に最も近づいた瞬間。系譜 9-279 の tripo_pj_short_phys_cg と tripo_pjr199_phys）で、描き方は make_slide_flow.py の top_view をそのまま使う
@@ -481,6 +482,40 @@ def ranking_bands():
     save(fig, 'ranking_bands.png')
 
 
+def freeze_bands():
+    """前提の枚の右: 押し・中腕で、形も最適化した 3 シードと、形を凍結して制御だけ学習した 3 シードの帯（2026-11-30、ユーザー「先行研究の当たり前を確かめた方がいるんじゃない？」→ 付録から本編へ）。
+
+    修論 図（make_thesis_figures.py の fig_r1r2_dots の (a)）をスライド用に字を大きくして描き直した。値の取り方は ranking_bands と同じ（running_best の最後）。
+    """
+    import sys
+    sys.path.insert(0, str(ROOT / 'scripts'))
+    import make_thesis_figures as T
+    FS = 20
+    rows = [('形も最適化\n（提案）', ['tripo_pjp_mid_phys_vp', 'tripo_pjp_mid_phys_s2_ws_vp', 'tripo_pjp_mid_phys_s3_vp'], '#2a78d6'),
+            ('形を凍結\n（制御だけ）', ['tripo_pjp_mid_frozen_phys_fx_vp', 'tripo_pjp_mid_frozen_phys_fx_s2_vp',
+                                   'tripo_pjp_mid_frozen_phys_fx_s3_vp'], '#eb6834')]
+    vv = [[T.running_best(T.curve(r)[1])[-1] for r in rs] for _, rs, _ in rows]
+    print('[freeze_bands] ' + ' / '.join(f'{lab.split(chr(10))[0]} ' + ' '.join(f'{v:.2f}' for v in x) for (lab, _, _), x in zip(rows, vv)))
+    # 修論の図（系譜 9-351 の読み 57-1）の値（スライドで新しい値を作らない）
+    assert [sorted(round(v, 2) for v in x) for x in vv] == [[8.38, 8.46, 8.63], [5.79, 5.93, 6.03]], vv
+    fig, a = plt.subplots(figsize=(6.4, 3.2))
+    lo, hi = [min(x) for x in vv], [max(x) for x in vv]
+    span = max(hi) - min(lo)
+    for i, ((lab, _, c), y) in enumerate(zip(rows, [1, 0])):
+        a.barh(y, hi[i] - lo[i], left=lo[i], height=0.5, color=c, alpha=0.22, edgecolor=c, lw=1.4)
+        a.scatter(vv[i], [y] * 3, s=80, color=c, edgecolor='white', lw=1.4, zorder=4)
+    a.set_yticks([1, 0]); a.set_yticklabels([r[0] for r in rows], fontsize=FS - 2)
+    a.set_xlim(min(lo) - 0.12 * span, max(hi) + 0.12 * span)
+    a.set_ylim(-0.6, 1.6)
+    a.tick_params(axis='x', labelsize=FS - 4)
+    for sp in ('top', 'right'):
+        a.spines[sp].set_visible(False)
+    a.set_xlabel('押しの最良エピソード報酬（右ほど良い）', fontsize=FS - 4)
+    fig.tight_layout(rect=(0, 0, 1, 0.93))
+    fig.text(0.99, 0.995, '点＝各シード、帯＝3 シードの範囲', ha='right', va='top', fontsize=FS - 6, color=MUTED)
+    save(fig, 'freeze_bands.png')
+
+
 def payload_side():
     """結果①の 2 枚目（荷物 20 kg の棄却）の右に置く、縦型の腕を横から見た図（2026-11-30、ユーザー「並列の関係である Reach には画像があるんだから」）。
     姿勢は第1層の静力学が実際に選んだもの（`layer1_statics` の exact。目標 (0.8, 0, 0.6) で肩のトルクが最も小さい姿勢）で、
@@ -553,4 +588,5 @@ if __name__ == '__main__':
     ranking_forms()
     pair_forms()
     ranking_bands()
+    freeze_bands()
     payload_side()
