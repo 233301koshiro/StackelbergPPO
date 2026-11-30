@@ -116,10 +116,18 @@ env = agent.env
 #   旧実装は env_specs しか見ず、TP の trace に既定の [0.8,0,0.15] を書いていた。
 #   土日の再分析で「対象が目標から離れていく」ように見えた原因。
 _rs = cfg.reward_specs if hasattr(cfg, 'reward_specs') else {}
-_src = _rs if _rs.get('use_target_reward', False) else cfg.env_specs
-target = np.array([_src.get('target_x', 0.8),
-                   _src.get('target_y', 0.0),
-                   _src.get('target_z', 0.15)])
+# ⛔ Bug 121（11-30）: 到達（use_reach）も env は reward_specs から読む（pusher.py の step）。旧実装は use_target_reward
+#   だけを見ていたので、到達の軌跡には既定の [0.8,0,0.15] が書かれていた（目標 z 0.6 の 9-370 で 450 mm と出た）。
+#   既定値も env にそろえる（target_x 1.5・target_y 0・到達の target_z 0.2）
+if _rs.get('use_target_reward', False) or _rs.get('use_reach', False):
+    target = np.array([_rs.get('target_x', 1.5), _rs.get('target_y', 0.0),
+                       _rs.get('target_z', 0.2 if _rs.get('use_reach', False) else 0.15)])
+else:
+    _src = cfg.env_specs
+    target = np.array([_src.get('target_x', 0.8),
+                       _src.get('target_y', 0.0),
+                       _src.get('target_z', 0.15)])
+print(f'[trace] 目標 {target.tolist()}（{"reward_specs" if (_rs.get("use_target_reward") or _rs.get("use_reach")) else "env_specs"} から）', flush=True)
 
 # ⭐ Bug 47 / 9-142: 1 話だけでは判定しない（対照 Pusher で 1 話目 15.11 m に対し 6 話で 6.54〜15.97 m）。
 #   ⛔ 9-237 で訂正: 頭の話に特別な性質は無い。どの話も初期状態のくじ（関節と箱に ±0.1）で、
