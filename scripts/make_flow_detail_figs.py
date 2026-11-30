@@ -122,7 +122,7 @@ def page3(S):
     box_y = task_y + 28 + 14
     img_y = box_y + BOX_H + 18
     cap_y = img_y + IMG_H + 6
-    ph_h = cap_y + 56 - top
+    ph_h = cap_y + 72 - top         # 棄却の説明が 3 行（11-30 夜、下の cap_fail1）なので ①② の 56 より広い
     gap = 40                        # ③ は列が少ないので、列の間を広げて横長にする
     c_in = 5
     x_ph = c_in + CW + gap - PAD
@@ -141,7 +141,10 @@ def page3(S):
     p.copy_vertex(S, 'm6', c_m6 + (CW - BOX_W) / 2, box_y, BOX_W, BOX_H)
     p.copy_vertex(S, 'task', c_m6 + (CW - 76) / 2, task_y, 76, 28)
     p.image(S, 'img_fail1', c_gate + CW / 2, img_y)
-    p.copy_vertex(S, 'cap_fail1', c_gate - 6, cap_y, CW + 12, 40)
+    # 修正指針は「この腕で何ができるか」の言い方にそろえる（11-30 夜、ユーザー「12枚目の例の言い方もそろえて」→「それぞれ作り直そう」。
+    # スライドの作り方 §7）。全体図（SRC）はユーザーの手直しなので書き換えず、ここで字だけ上書きする
+    p.copy_vertex(S, 'cap_fail1', c_gate - 6, cap_y, CW + 12, 60,
+                  value='棄却して修正指針<br>「この腕を 1.99 倍に<br>すれば届く」')
     p.image(S, 'img_m6', c_m6 + CW / 2, img_y)
     p.copy_vertex(S, 'cap_m6', c_m6, cap_y, CW, 40)
     # 右: ④ へ（段の外。灰色）
