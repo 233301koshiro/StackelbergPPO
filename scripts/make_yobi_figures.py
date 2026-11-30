@@ -17,6 +17,7 @@
     closed_loop.png        結果④ 閉ループと、見つかった欠陥 3 つ（修論 4.5.2〜4.5.3・5.2.3）
     schedule.png           今後の予定のガント図（スライド「今後の予定」の表と同じ中身）
     ranking_forms.png      評価の設定（16 枚目）の右: 順位を比べる 5 つの形だけ（crop_arm_forms から基本形と結果①の 3 形を外し、結果②③のくくりを図に描いた。2026-11-30）
+    payload_side.png       結果①の 2 枚目（18 枚目）の右: 縦型の腕を横から見た図。第1層の静力学が選んだ姿勢と肩のトルク 163 N·m、先端の荷物 20 kg（2026-11-30）
     advice_short.png / advice_199.png  結果③（19 枚目）の左の 3 段の箱の横に置く、短腕と 1.99 倍の腕を真上から見た図（2026-11-19、ユーザー「全体図を小さく乗せても修正指針をやっている状況が読みにくい」）。
                            実測の姿勢（先端が ★ に最も近づいた瞬間。系譜 9-279 の tripo_pj_short_phys_cg と tripo_pjr199_phys）で、描き方は make_slide_flow.py の top_view をそのまま使う
 """
@@ -421,6 +422,66 @@ def ranking_forms():
     save(fig, 'ranking_forms.png')
 
 
+def payload_side():
+    """結果①の 2 枚目（荷物 20 kg の棄却）の右に置く、縦型の腕を横から見た図（2026-11-30、ユーザー「並列の関係である Reach には画像があるんだから」）。
+    姿勢は第1層の静力学が実際に選んだもの（`layer1_statics` の exact。目標 (0.8, 0, 0.6) で肩のトルクが最も小さい姿勢）で、
+    肩に要るトルクも同じ関数の値。描き方は 17 枚目の advice_short.png（make_slide_flow.top_view）にそろえる。"""
+    import sys as _sys
+    _sys.path.insert(0, str(ROOT / 'scripts'))
+    import make_slide_flow as F
+    import diagnose_morphology as D
+    ch = D.parse_statics_chain(str(ROOT / D.ASSET_DIR / 'e2e_a1v_phys_arm171.xml'))
+    tgt = np.array([0.8, 0.0, 0.6])
+    _, fatal, info = D.layer1_statics(ch, 'reach', tgt, length_frozen=True, fix_base=True, gear_ub=150.0,
+                                      offset_type='xz', payload=20.0)
+    ex, pay = info['exact'], info['payload']
+    assert fatal and pay['over'] and abs(pay['tau'] - 163.3) < 0.05, pay     # スライドの 163 N·m と合っているか
+    J = ch['joints']
+    pil, links = J[0], J[1:]
+    sh = np.array([0.0, float(links[0]['pos'][2])])                          # 肩（x, z）
+    caps, p, a = [], sh.copy(), 0.0
+    for q, j in zip(ex['q'], links):
+        a += float(q)                                                         # 鉛直から +x へ測った絶対角
+        L = float(np.linalg.norm(j['child_pos']))
+        nxt = p + L * np.array([np.sin(a), np.cos(a)])
+        caps.append((p, nxt, float(j['radius'])))
+        p = nxt
+    tip = p
+    assert np.linalg.norm(tip - tgt[[0, 2]]) < 2e-3, (tip, tgt)
+
+    fig = plt.figure(figsize=(7.6, 3.5), dpi=DPI)
+    ax = fig.add_axes([0, 0, 1, 1])
+    X0, X1, Z0, Z1 = -0.52, 1.38, -0.06, 0.82
+    ax.add_patch(FancyBboxPatch((X0 + 0.01, Z0 + 0.01), X1 - X0 - 0.02, Z1 - Z0 - 0.02,
+                                boxstyle='round,pad=0,rounding_size=0.03', fc='#e7e9ee', ec='none'))
+    ax.plot([X0 + 0.06, X1 - 0.06], [0, 0], color='#9ca3af', lw=2)                      # 床
+    rp = float(pil['radius'])
+    F.capsule(ax, (0, rp), sh, rp, '#8c8f9a')                                           # 柱（下の丸を床に着ける）
+    for (a_, b_, r), c in zip(caps, F.LINK_COLORS):
+        F.capsule(ax, a_, b_, r, c)
+    ax.plot([tgt[0]], [tgt[2]], marker='*', ms=26, color='#f59f00', mec='#a86a00', mew=1.5, zorder=6)
+    # 荷物: 先端から下げた箱と、重さの矢印
+    bw, bh, gap = 0.17, 0.13, 0.07
+    bx, bz = tip[0] - bw / 2, tip[1] - gap - bh
+    ax.plot([tip[0], tip[0]], [tip[1], bz + bh], color=INK, lw=1.5, zorder=4)
+    ax.add_patch(Rectangle((bx, bz), bw, bh, fc='#374151', ec='none', zorder=5))
+    ax.text(tip[0], bz + bh / 2, '20 kg', color='white', fontsize=19, fontweight='bold', ha='center', va='center', zorder=6)
+    arrow(ax, (tip[0], bz - 0.01), (tip[0], bz - 0.17), color=NG, lw=3, ms=22)
+    # 肩のトルク
+    # 肩が荷物と腕を持ち上げる向き（反時計回り）の弧。肩を中心に、右下から左上へ
+    R, t0, t1 = 0.15, np.radians(-50), np.radians(165)
+    tt = np.linspace(t0, t1, 60)
+    ax.plot(sh[0] + R * np.cos(tt[:-3]), sh[1] + R * np.sin(tt[:-3]), color=NG, lw=3, zorder=7)
+    arrow(ax, (sh[0] + R * np.cos(tt[-4]), sh[1] + R * np.sin(tt[-4])), (sh[0] + R * np.cos(t1), sh[1] + R * np.sin(t1)),
+          color=NG, lw=3, ms=22)
+    ax.text(sh[0] - 0.47, sh[1] + 0.29, f'肩 {pay["tau"]:.0f} N·m', color=NG, fontsize=20, fontweight='bold', va='center')
+    ax.text(sh[0] - 0.47, sh[1] + 0.17, f'上限 {pay["lim"]:.0f}', color=MUTED, fontsize=18, va='center')
+    ax.set_xlim(X0, X1); ax.set_ylim(Z0, Z1)
+    ax.set_aspect('equal'); ax.set_axis_off()
+    save(fig, 'payload_side.png')
+    print(f'   姿勢（鉛直から、相対） {np.degrees(ex["q"]).round(1)}°  肩 {pay["tau"]:.1f} N·m ＞ 上限 {pay["lim"]:g}、荷物の上限 {pay["m_max"]:.1f} kg')
+
+
 if __name__ == '__main__':
     OUT.mkdir(parents=True, exist_ok=True)
     crops()
@@ -431,3 +492,4 @@ if __name__ == '__main__':
     schedule()
     advice_panels()
     ranking_forms()
+    payload_side()
