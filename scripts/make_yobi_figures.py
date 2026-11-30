@@ -373,9 +373,11 @@ def ranking_forms():
     描き方とリンク長の読み方は make_thesis_figures.py の fig_arm_forms と同じ（学習が読んだ XML `*_phys_arm171`）。
     結果②・③ のくくりも図の中に描く（スライドの括弧の図形を置き直さずに済む）。
     """
-    forms = [('短腕（0.5 倍）', 'short'), ('中腕（1.1 倍）', 'mid'), ('長腕（1.8 倍）', 'long'),
-             ('根元重（配分）', 'prox'), ('先端重（配分）', 'dist')]
-    _draw_forms(forms, [('結果②', 0, 2), ('結果③', 3, 4)], 'ranking_forms.png', gap_after=3)
+    # 11-30 夜: 結果②で比べる中腕と長腕の 2 つだけにした（ユーザー「結果③のスライドとこれは噛み合ってないし、見た人が最初に疑問に思うことに
+    # 直結しているかわからない」）。根元重・先端重は付録（pair_forms.png）、短腕は結果①の形。「結果③」の括弧は今の結果③（部品）と食い違っていた。
+    # 目標と箱の線は残す（長腕が目標を大きく越える＝到達で長すぎると不利、が見える）
+    forms = [('中腕', 'mid'), ('長腕', 'long')]
+    _draw_forms(forms, [], 'ranking_forms.png', figsize=(8.0, 2.9), FS=26, X_VAL=1.56, xlim=(-0.62, 2.2))
 
 
 def _draw_forms(forms, groups, name, gap_after=None, figsize=(8.6, 4.6), FS=22, marks=True,
