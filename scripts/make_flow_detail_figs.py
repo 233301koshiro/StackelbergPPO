@@ -87,26 +87,39 @@ def col_x(phase_x, i):
     return phase_x + PAD + i * (CW + GAP)
 
 
+# ①② の図も字を大きくする（11-30 夜、③ に続けて。ユーザー「よかったら同様にやろう」）。
+# 11 枚目では 6 列が横幅で縮み、旧い組み方（字 15、幅 872）ではスライド上の字が約 10 pt だった。
+# 字を 19 に上げ、列幅は字が収まるだけ広げる（幅いっぱいの 8.4M EMU に貼ってスライド上で約 13 pt。③ とそろう）
+FS12, CW12, GAP12 = 19, 142, 12
+BOX_W12, BOX_H12 = 134, 66
+IMG_W12, IMG_H12 = 120, 92
+
+
 def page12(S):
     p = Page('① ②')
     flow = S['e_m1_m2'].get('style')
     dot = S['d_m1'].get('style')
     top = 6
-    box_y, img_y, cap_y = top + 38, top + 38 + BOX_H + 18, top + 38 + BOX_H + 18 + IMG_H + 6
-    ph_h = cap_y + 56 - top
+    box_y = top + 44
+    img_y = box_y + BOX_H12 + 16
+    cap_y = img_y + IMG_H12 + 6
+    ph_h = cap_y + 2 * 26 + 8 - top   # 説明は 2 行まで
     x0 = 5
-    w0 = 2 * CW + GAP + 2 * PAD
+    w0 = 2 * CW12 + GAP12 + 2 * PAD
     x1 = x0 + w0 + 6
-    w1 = 4 * CW + 3 * GAP + 2 * PAD
-    p.copy_vertex(S, 'ph0', x0, top, w0, ph_h, fs=18)
-    p.copy_vertex(S, 'ph1', x1, top, w1, ph_h, fs=18)
-    cols = [('sketch', 'img_sketch', 'cap_sketch', col_x(x0, 0)), ('m1', 'img_m1', 'cap_m1', col_x(x0, 1))]
-    cols += [(f'm{i}', f'img_m{i}', f'cap_m{i}', col_x(x1, i - 2)) for i in range(2, 6)]
+    w1 = 4 * CW12 + 3 * GAP12 + 2 * PAD
+    p.copy_vertex(S, 'ph0', x0, top, w0, ph_h, fs=FS12 + 3)
+    p.copy_vertex(S, 'ph1', x1, top, w1, ph_h, fs=FS12 + 3)
+
+    def cx_of(px, i):
+        return px + PAD + i * (CW12 + GAP12)
+    cols = [('sketch', 'img_sketch', 'cap_sketch', cx_of(x0, 0)), ('m1', 'img_m1', 'cap_m1', cx_of(x0, 1))]
+    cols += [(f'm{i}', f'img_m{i}', f'cap_m{i}', cx_of(x1, i - 2)) for i in range(2, 6)]
     for box, img, cap, cx in cols:
         value = '手描き<br>スケッチ' if box == 'sketch' else None
-        p.copy_vertex(S, box, cx + (CW - BOX_W) / 2, box_y, BOX_W, BOX_H, value=value)
-        p.image(S, img, cx + CW / 2, img_y)
-        p.copy_vertex(S, cap, cx, cap_y, CW, 40)
+        p.copy_vertex(S, box, cx + (CW12 - BOX_W12) / 2, box_y, BOX_W12, BOX_H12, value=value, fs=FS12)
+        p.image(S, img, cx + CW12 / 2, img_y, IMG_W12, IMG_H12)
+        p.copy_vertex(S, cap, cx - GAP12 / 2 + 1, cap_y, CW12 + GAP12 - 2, 2 * 26, fs=FS12)
         p.edge(f'd_{box}', dot, box, img)
     for (a, *_), (b, *_) in zip(cols, cols[1:]):
         p.edge(f'e_{a}_{b}', flow, a, b)
