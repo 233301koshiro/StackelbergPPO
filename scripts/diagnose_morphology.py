@@ -224,6 +224,14 @@ def link_box(l, offset_half):
     return -offset_half, offset_half, l - offset_half, l + offset_half
 
 
+def design_shoulder_range(base_z, par, offset_half):
+    """設計モードで肩が取りうる高さの範囲 (下限, 上限) [m]。柱（根元の関節軸に平行なリンク）の箱の、
+    沿う向きの下限・上限の和を根元の高さに足す。柱が動かない箱（軸6 の `bone_len` で `only` に無い）では
+    幅 0 の 1 点＝実際の肩の高さになる（2026-11-30、Bug 118 の残り（設計モードの肩の高さ））。"""
+    return (base_z + sum(link_box(l, offset_half)[2] for l in par),
+            base_z + sum(link_box(l, offset_half)[3] for l in par))
+
+
 def link_max(l, offset_half):
     """リンク 1 本が設計で取りうる最大の長さ（箱の最も遠い角）。"""
     lat_lo, lat_hi, b_lo, b_hi = link_box(l, offset_half)
@@ -789,17 +797,26 @@ def layer1(geo, task, target, length_frozen=True, spread_y=0.0, offset_half=OFFS
                     #   ⭐ 同じ日（Bug 118 の残り（設計モードの押しの B））: 設計モードも同じ長方形で見る。
                     #   リンクを縮められる箱（rel_frac・±0.5 m）では穴ができにくいが、動かないリンクのある
                     #   `bone_len`（軸6）では穴ができ、最も手前の 1 点だけでは届く形を棄却しうる（2 本 0.5 m・肘 ±90° の
-                    #   腕で、0.65 m は残り 0.057 m で棄却、0.75 m には届く）。高さは下の dz_b（設計モードは 0）を中心に面の高さ
+                    #   腕で、0.65 m は残り 0.057 m で棄却、0.75 m には届く）。高さは面の高さの下端〜上端から肩の高さを引いた区間（設計モードは肩の高さの範囲ごと。下の _sh_range）
                     box_b = (float(np.linalg.norm(target[:2] - base[:2])) - _half_b + cube_noise,
                              float(target[2]) - _half_b, float(target[2]) + _half_b)
-                #   ⚠️ 9-91: **設計モードでは、B が要求する高さも dz_s と同じく 0 とみなす。**
+                #   ⚠️ 9-91（旧。下の 2026-11-30 で置き換えた）: **設計モードでは、B が要求する高さも dz_s と同じく 0 とみなす。**
                 #   par（肩の高さを決めるリンク）も設計変数なので、frozen 前提の
                 #   `target[2] - shoulder_z`（実際の高さの差）をそのまま渡すと、
                 #   「par を伸縮すれば埋まる差」を perp チェーンに埋めさせる余分な制約に
                 #   なり、**健全性が壊れる**（本来届く形態を誤って棄却しうる）。
                 #   dz_s=0（上の A の計算と同じ仮定 = 肩の高さは目標に一致させられる）
                 #   に揃えれば、perp チェーンは水平量 d_b だけを満たせばよい。
+                #   ⭐ 2026-11-30（Bug 118 の残り（設計モードの肩の高さ））: 「差 0 が最も有利」は穴の無い腕の話で、
+                #   内側の穴のある腕では差 0 で穴に入り、実際の差では穴の外に出ることがある。また柱が動かない箱
+                #   （軸6 の `bone_len` は上腕と前腕だけが動く）では差 0 にできない。そこで設計モードは、柱の長さが
+                #   箱の中で動くときの肩の高さの範囲 [sh_lo, sh_hi] を出し、高さの差もその範囲の全体で見る
+                #   （柱が動かなければ 1 点＝実際の差、動けば区間）。実現しうる差の全体を含むので棄却の側は確実。
+                #   下の dz_b は凍結モードだけが使う。
                 dz_b = (float(target[2]) - shoulder_z) if length_frozen else 0.0
+
+                def _sh_range(sc=1.0):
+                    return design_shoulder_range(float(base[2]), [l * sc for l in par], offset_half)
                 #   B（9-72・9-91）: 可動域込みの到達判定。凍結モードは平面チェーンを
                 #   角度の格子で走査する `planar_chain_reach`。設計モードはリンクの
                 #   (dx,dz) オフセットも独立に動けるため、固定した関節角ごとに
@@ -812,13 +829,12 @@ def layer1(geo, task, target, length_frozen=True, spread_y=0.0, offset_half=OFFS
                                                   d_hi=box_b[0], dz_hi=box_b[2] - _sh)
                     return planar_chain_reach(_p, perp_rng, d_b, float(target[2]) - _sh)
 
-                def _zono_b(_p):
-                    # 設計モードの B。押しは長方形（高さは dz_b を中心に面の高さ ±半辺）、それ以外は点
-                    if box_b is not None:
-                        _hz = (box_b[2] - box_b[1]) / 2.0
-                        return zonotope_chain_reach(_p, perp_rng, d_b, dz_b - _hz, offset_half,
-                                                    d_hi=box_b[0], dz_hi=dz_b + _hz)
-                    return zonotope_chain_reach(_p, perp_rng, d_b, dz_b, offset_half)
+                def _zono_b(_p, sc=1.0):
+                    # 設計モードの B。高さの差は肩の高さの範囲の全体。押しは長方形（面の高さの下端〜上端）、それ以外は高さの区間
+                    _sl, _sh = _sh_range(sc)
+                    _zl, _zh = (box_b[1], box_b[2]) if box_b is not None else (float(target[2]),) * 2
+                    return zonotope_chain_reach(_p, perp_rng, d_b, _zl - _sh, offset_half,
+                                                d_hi=(box_b[0] if box_b is not None else None), dz_hi=_zh - _sl)
                 ok_b, reach_b, dmin_b, slack_b = (
                     _chain_b(list(perp), shoulder_z)
                     if length_frozen else
@@ -846,10 +862,10 @@ def layer1(geo, task, target, length_frozen=True, spread_y=0.0, offset_half=OFFS
                     #   ⭐ **同じ判定関数を倍率について二分探索する**のが唯一正しい。
                     def _reaches(sc):
                         _p = [l * sc for l in perp]
-                        # ⭐ Bug 118: 柱（par）も sc 倍に伸びるので、肩の高さとの差も倍率で変わる（凍結モードだけ）
+                        # ⭐ Bug 118: 柱（par）も sc 倍に伸びるので、肩の高さとの差も倍率で変わる（設計モードは柱の箱ごと）
                         _ok, _r, _, _ = (_chain_b(_p, float(base[2]) + sc * sum(par))
                                          if length_frozen else
-                                         _zono_b(_p))
+                                         _zono_b(_p, sc))
                         return bool(_ok and _r)
                     _lo, _hi = 1.0, 4.0
                     if _reaches(_hi):
@@ -2053,6 +2069,22 @@ def self_check():
             (f'⛔ 設計モードの B の長方形 {_args} が {"届く" if _want else "届かない"} にならないか、凍結モードと合わない', _z, _q)
     print('✅ 設計モードの押しの B（Bug 118 の残り）: 内側の穴のある腕は最も手前の 1 点では棄却、触れうる長方形では通す'
           '（穴の中だけ・遠すぎは棄却、動かない箱では凍結モードと一致）')
+
+    # ⑪ ⭐ 2026-11-30（Bug 118 の残り（設計モードの肩の高さ））: 設計モードの B は高さの差を 0 とみなさず、肩の高さの範囲で見る。
+    #   同じ腕（穴の半径 0.707 m）を高さ 0.4 m の柱に載せ、高さ 0 の目標を水平 0.65 m に置く。差 0 なら穴の中で棄却（旧）、
+    #   実際の差 −0.4 m なら肩からの距離 0.763 m で届く。柱が動かない箱では範囲は 1 点で凍結モードと一致、動く箱では区間で通す
+    _sl, _sh = design_shoulder_range(0.0, [0.4], ('bone_len', 0.1, 0.2, []))
+    assert abs(_sl - 0.4) < 1e-6 and abs(_sh - 0.4) < 1e-6, ('⛔ 動かない柱の肩の高さが 1 点にならない', _sl, _sh)
+    _old = zonotope_chain_reach(_L10, _R10, 0.65, 0.0, _fx)
+    _new = zonotope_chain_reach(_L10, _R10, 0.65, 0.0 - _sh, _fx, dz_hi=0.0 - _sl)
+    _q = planar_chain_reach(_L10, _R10, 0.65, -0.4)
+    assert _old[0] and not _old[1] and _new[0] and _new[1] and _q[1] and abs(_new[2] - _q[2]) < 1e-6, \
+        ('⛔ 動かない柱で、差 0 では棄却・実際の差では届く、にならない', _old, _new, _q)
+    _sl, _sh = design_shoulder_range(0.0, [0.4], ('bone_len', 0.1, 0.6, [0.4]))
+    _mv = zonotope_chain_reach(_L10, _R10, 0.65, 0.0 - _sh, _fx, dz_hi=0.0 - _sl)
+    assert abs(_sl - 0.1) < 1e-6 and abs(_sh - 0.6) < 1e-6 and _mv[0] and _mv[1], ('⛔ 動く柱の肩の高さの区間で通らない', _sl, _sh, _mv)
+    print('✅ 設計モードの肩の高さ（Bug 118 の残り）: 動かない柱では差 0 で棄却していた目標に実際の差で届く（凍結モードと一致）、'
+          '動く柱は肩の高さの区間 0.1〜0.6 m で通す')
 
     print(f'✅ 静力学の逆運動学（Bug 120）: e2e_a1v_fix4（関節 4 を固定）で姿勢 {_n8} 個・自重を支えられる、'
           'e2e_b1v は姿勢が無く「判定していない」')
