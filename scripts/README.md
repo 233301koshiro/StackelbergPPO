@@ -64,7 +64,7 @@
 | **`probe_vertical_payload.py`** | 縦型の到達に先端の荷物を足したとき、運動学（K）・静力学（S）・正解の代わり（D、重力補償つき PD の総当たり）の順位を比べる（9-366、学習なし）。`--check` は荷物なしで 3 つが一致するか、`--random` は 24 形で逆を向く対を荷物ごとに数える、`--nstep=N` は話の長さ |
 | **`probe_payload_check.py`** | 先端の荷物（`robot.payload_mass`、9-366）が効いたことを何に対して効いたかまで出す（数秒・学習なし）。荷物 0 で <inertial> を書かない・10 kg で先端のリンクだけ質量 = カプセル + 10・太さに追随・水平の姿勢の重力のトルクの増えが m g × 水平距離と一致（MuJoCo） |
 | **`probe_kinematic_indices.py`** | 運動学の指標（可操作度・先端の最大の速さ）が学習の順位を予測できるかを、水平 3 関節の 4 形で計算する（9-295、数秒・学習なし）。到達の 2 組は学習と逆。後半は学習を使わない運動学の参照の制御で到達の報酬を出す（9-299、順位は学習と同じ） |
-| ⭐⭐ **`search_joint_axes.py`** | 関節軸を第1層で枝刈り（9-127）。81 通りを 0.2 秒、53 % 棄却 |
+| ⭐⭐ **`search_joint_axes.py`** | 関節軸を第1層で枝刈り（9-127）。81 通りを 0.2 秒。棄却は長さ固定で到達 13・押し 10 通り（11-30、Bug 118 の残り（zxxz）を直した後）、長さも最適化する学習の設定では 3・0 通り（9-147） |
 | ⭐ **`make_realistic_density_xml.py`** | リンク密度に根拠を与えた XML を作る（9-126）。薄肉パイプの実効密度 |
 | ⭐ **`enum_irsl_link_lengths.py`** （⚠️ ブランチ `feat/layer4-robotassembler` にあり、main には存在しない。RobotAssembler 専用のコードなので 10-21 に移した、研究方針「ブランチの使い分け」） | 研究室の部品（IRSL の RobotAssembler 部品ライブラリ）で XL-430 から次の XL-430 までのリンクに作れる長さを、RobotAssembler の `attach` で組んで数え上げる（軸6 L-3a・L-4b、9-277）。Choreonoid で回す。起動時に研究室の腕のリンク（76.80 mm）を再現する自己検査。→ `data/axis6/irsl_link_lengths.csv` |
 | ⭐ **`irsl_link_mass.py`** （⚠️ ブランチ `feat/layer4-robotassembler` にあり、main には存在しない。RobotAssembler 専用のコード） | 9-277 の CSV の代表の組み方ごとに、リンクの質量・重心・慣性（部品の mass-param から）と、リンクの中で直接つないでいない部品のめり込み（`irsl_joint_range.py` と同じ方法）を出す（軸6、9-316）。→ `data/axis6/irsl_link_mass.csv` |

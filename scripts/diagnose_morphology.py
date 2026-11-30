@@ -289,8 +289,12 @@ def scale_advice(need):
     return _s
 
 
-def planar_chain_reach(lengths, ranges_deg, d, dz, steps=61, floor_dz=None):
+def planar_chain_reach(lengths, ranges_deg, d, dz, steps=61, floor_dz=None, d_hi=None, dz_hi=None):
     """B（9-72）: 可動域を入れた平面チェーンが点 (d, dz) に届くか。
+
+    `d_hi`・`dz_hi` を渡すと、点ではなく長方形 [d, d_hi] × [dz, dz_hi] のどこかに届くかを見る
+    （⭐ 2026-11-30、Bug 118 の残り（zxxz）: 押しで先端が箱の手前の面に触れうる位置は 1 点ではない）。
+    渡さなければ従来どおりの点で、出力は前と同じ。
 
     零姿勢でチェーンは「上」(0, 1) を向き、関節 i は累積角 Σθ で回る
     （縦型アームはリンクが +Z、根元ピッチが ±90°）。
@@ -328,7 +332,14 @@ def planar_chain_reach(lengths, ranges_deg, d, dz, steps=61, floor_dz=None):
                                     and ranges_deg[i] else 360.0) / (steps - 1))
                    for i in range(n))
     slack = R * step_rad * n / 2.0
-    dist = np.hypot(px - d, py - dz)
+    if d_hi is None and dz_hi is None:
+        dist = np.hypot(px - d, py - dz)
+    else:
+        # 長方形までの距離（内側なら 0）
+        _dh = d if d_hi is None else d_hi
+        _zh = dz if dz_hi is None else dz_hi
+        dist = np.hypot(np.maximum(0.0, np.maximum(d - px, px - _dh)),
+                        np.maximum(0.0, np.maximum(dz - py, py - _zh)))
     if floor_dz is not None:
         # ⭐⭐ 9-216: **途中の関節が床を割る姿勢は数えない**（9-214 で seed0 を落とした条件）。
         #   ⚠️ 棄却側の確実さ（9-78）を保つため、床も**余地 slack ぶん甘く**取る
@@ -576,6 +587,48 @@ def strikeable(lengths, ranges_deg, d_strike, puck, dirs, puck_z,
     return ok, len(dirs), need
 
 
+def split_pillar(lengths, dirs, axes, ranges):
+    """非平面の腕のリンクを「肩の高さを上げる柱」と「振れる鎖」に分ける。
+
+    返り値: (par, perp, perp_rng, perp_parts, exact)
+      par        : 柱のリンク長（根元から続く、自分の関節軸に平行なリンクだけ）
+      perp       : 振れる鎖のリンク長。柱より先で自分の軸に平行なリンク（ねじれの関節）は前のリンクへ足してある
+      perp_rng   : perp の各リンクの関節の可動域（足したねじれの関節の可動域は先端の位置に効かないので捨てる）
+      perp_parts : perp の各要素を作った元のリンク長の組（設計モードで 1 本ずつ伸ばすため）
+      exact      : 足したねじれのリンクがすべて「前のリンクと同じ向き」かつ「後ろに振れる関節が無い（先端側）」なら True（延長が厳密）
+                   途中のねじれの関節は後ろの関節の軸を回すので、腕は面から出て届く範囲が平面の鎖より広がる。延長は厳密でない
+
+    ⭐ 2026-11-30（Bug 118 の残り（zxxz））: 旧は「自分の軸に平行」なリンクを位置によらず柱に入れていた。
+      `e2e_a1v_ax_zxxz` の先端のリンク（軸 z・向き z）が柱に入り、肩の高さが 0.516 m（正しくは 0.240 m）、
+      先端のリンクが B の鎖から抜けて、可動域の判定がどの倍率でも棄却していた。
+      ねじれの関節は自分のリンクを自分の向きのまわりに回すだけなので、先端の位置は動かない
+      （リンクは前のリンクに固く付いている）。前のリンクと同じ向きなら長さの延長と同じ。
+    """
+    par, perp, perp_rng, perp_parts = [], [], [], []
+    exact = True
+    prev_dir = None
+    merged_twist = False
+    rngs = list(ranges or []) + [None] * len(lengths)
+    for l, dv, ax, rg in zip(lengths, dirs, axes, rngs):
+        a = np.array(ax, dtype=float)
+        a = a / (np.linalg.norm(a) + 1e-12)
+        twist = abs(float(np.dot(dv, a))) > 0.99
+        if twist and not perp:
+            par.append(l)
+        elif twist:
+            if prev_dir is None or float(np.dot(dv, prev_dir)) < 0.99:
+                exact = False
+            perp[-1] += l
+            perp_parts[-1].append(l)
+            merged_twist = True
+        else:
+            if merged_twist:
+                exact = False          # 途中のねじれの関節の後ろに振れる関節がある
+            perp.append(l); perp_rng.append(rg); perp_parts.append([l])
+        prev_dir = np.asarray(dv, dtype=float)
+    return par, perp, perp_rng, perp_parts, exact
+
+
 def layer1(geo, task, target, length_frozen=True, spread_y=0.0, offset_half=OFFSET_HALF,
            tip_ub=TIP_RADIUS_UB, cube_noise=CUBE_POS_NOISE, push_stroke=PUSH_STROKE):
     """第1層: 幾何だけで即答できる不適合。(所見リスト, 致命的か) を返す。"""
@@ -631,16 +684,11 @@ def layer1(geo, task, target, length_frozen=True, spread_y=0.0, offset_half=OFFS
     # 判定は変えず警告に留める: 正確な水平リーチは関節可動域込みの順運動学が要り、本層の範囲外。
     # ⚠️ geom の fromto は**そのボディのローカル系**なので、世界座標の軸と比べても意味がない。
     # 各リンクを「自分自身の関節軸」と比べる: 軸に平行なリンクはその関節では振れない。
+    # ⭐ Bug 118 の残り（zxxz）: 柱は根元から続く分だけ。先のねじれのリンクは前のリンクの延長（`split_pillar`）。
     if not planar and geo.get('dirs') and len(axes) == len(lengths):
-        par, perp, perp_rng = [], [], []
-        rngs = (geo.get('ranges') or []) + [None] * len(lengths)
-        for l, dv, ax, rg in zip(lengths, geo['dirs'], axes, rngs):
-            a = np.array(ax, dtype=float)
-            a = a / (np.linalg.norm(a) + 1e-12)
-            if abs(float(np.dot(dv, a))) > 0.99:
-                par.append(l)
-            else:
-                perp.append(l); perp_rng.append(rg)
+        par, perp, perp_rng, perp_parts, twist_exact = split_pillar(
+            lengths, geo['dirs'], axes, geo.get('ranges'))
+        twist_merged = any(len(p) > 1 for p in perp_parts)
         if par and perp:
             # ⚠️ **設計モードでは「寄与するリンクだけ」を伸ばす**（2026-09-11 修正、9-73）。
             #   旧実装は r_max に全リンクを伸ばした値を入れた直後、ここで**伸ばしていない**
@@ -654,7 +702,8 @@ def layer1(geo, task, target, length_frozen=True, spread_y=0.0, offset_half=OFFS
                 shoulder_z = float(base[2]) + sum(par)
                 grow_note = ''
             else:
-                l_h = sum(link_max(l, offset_half) for l in perp)
+                # 足したねじれのリンクも 1 本ずつ伸ばせるので、元のリンクごとに上限を取る（上界の側）
+                l_h = sum(link_max(l, offset_half) for p in perp_parts for l in p)
                 shoulder_z = float(base[2]) + sum(par)
                 grow_note = (f'（水平に効くリンクだけを最大まで伸ばした場合。'
                              f'伸ばす前は {sum(perp):.3f} m）')
@@ -704,10 +753,20 @@ def layer1(geo, task, target, length_frozen=True, spread_y=0.0, offset_half=OFFS
                 #   A（全長）は「伸ばせば届くか」を見るが、**関節が曲がらなければ届かない**
                 #   ことは見ていない。両者は独立で、どちらかに掛かれば棄却する。
                 d_b = float(np.linalg.norm(target[:2] - base[:2]))
+                box_b = None          # 押しの凍結モードだけ: 先端の中心が手前の面に触れうる長方形（水平の上端・高さの下端と上端）
                 if task == 'pusher' and geo.get('cube') is not None:
                     # ⭐ Bug 50: 対象は手前の面まで。**さらに先端半径ぶん手前で触れる。**
                     # ⭐ Bug 51: これも棄却側の検査なので**最も有利な位置**で見る。
-                    d_b -= float(geo['cube']['half']) + tip_radius(geo, tip_ub) + cube_noise
+                    _half_b = float(geo['cube']['half'])
+                    d_b -= _half_b + tip_radius(geo, tip_ub) + cube_noise
+                    # ⭐ 2026-11-30（Bug 118 の残り（zxxz））: 「最も手前＝最も有利」は遠くて届かない腕の話で、
+                    #   内側の穴で届かない腕（肘が曲がりきらない）では手前ほど不利になる。`e2e_a1v_ax_zxxz` は
+                    #   最も手前の 0.65 m に届かず（残り 0.079 m）棄却されたが、名目の位置で触れる 0.794 m には
+                    #   順運動学で 5 mm まで届く。触れうる位置の全体（箱が最も遠く・先端の半径が 0 のときまで、
+                    #   面の高さの下端から上端まで）のどこにも届かないときだけ棄却する
+                    if length_frozen:
+                        box_b = (float(np.linalg.norm(target[:2] - base[:2])) - _half_b + cube_noise,
+                                 float(target[2]) - _half_b, float(target[2]) + _half_b)
                 #   ⚠️ 9-91: **設計モードでは、B が要求する高さも dz_s と同じく 0 とみなす。**
                 #   par（肩の高さを決めるリンク）も設計変数なので、frozen 前提の
                 #   `target[2] - shoulder_z`（実際の高さの差）をそのまま渡すと、
@@ -721,10 +780,26 @@ def layer1(geo, task, target, length_frozen=True, spread_y=0.0, offset_half=OFFS
                 #   (dx,dz) オフセットも独立に動けるため、固定した関節角ごとに
                 #   到達可能点の集合が**ゾノトープ**になる（`zonotope_chain_reach`、9-91）。
                 #   どちらも「棄却の側だけが確実」になるよう作ってある。
+                def _chain_b(_p, _sh):
+                    # 凍結モードの B。_sh は肩の高さ。押しは長方形、それ以外は点
+                    if box_b is not None:
+                        return planar_chain_reach(_p, perp_rng, d_b, box_b[1] - _sh,
+                                                  d_hi=box_b[0], dz_hi=box_b[2] - _sh)
+                    return planar_chain_reach(_p, perp_rng, d_b, float(target[2]) - _sh)
                 ok_b, reach_b, dmin_b, slack_b = (
-                    planar_chain_reach(list(perp), perp_rng, d_b, dz_b)
+                    _chain_b(list(perp), shoulder_z)
                     if length_frozen else
                     zonotope_chain_reach(list(perp), perp_rng, d_b, dz_b, offset_half))
+                # ⭐ Bug 118 の残り（zxxz）: ねじれのリンクを前のリンクへ足した延長が厳密でないとき
+                #   （向きが前のリンクと違う、または設計モードで 2 本が別々に曲がりうる）は、
+                #   棄却の側の保証が崩れるので B では棄却しない。
+                if ok_b and twist_merged and (not twist_exact or not length_frozen):
+                    findings.append(('warn',
+                        '先のねじれの関節のリンクを前のリンクの延長として扱いましたが、'
+                        + ('向きが前のリンクと違うか、途中のねじれの関節が後ろの関節の軸を回して腕が面から出るので'
+                           if not twist_exact else '設計モードでは 2 本が別々に曲がりうるので')
+                        + '、可動域の判定（B）では棄却しません'))
+                    ok_b = False
                 if ok_b and not reach_b:
                     fatal = True
                     # ⭐ Bug 50 の副作用（2026-09-28）: この棄却は長らく「狙える向き」の棄却に
@@ -739,8 +814,7 @@ def layer1(geo, task, target, length_frozen=True, spread_y=0.0, offset_half=OFFS
                     def _reaches(sc):
                         _p = [l * sc for l in perp]
                         # ⭐ Bug 118: 柱（par）も sc 倍に伸びるので、肩の高さとの差も倍率で変わる（凍結モードだけ）
-                        _dz = (float(target[2]) - (float(base[2]) + sc * sum(par))) if length_frozen else dz_b
-                        _ok, _r, _, _ = (planar_chain_reach(_p, perp_rng, d_b, _dz)
+                        _ok, _r, _, _ = (_chain_b(_p, float(base[2]) + sc * sum(par))
                                          if length_frozen else
                                          zonotope_chain_reach(_p, perp_rng, d_b, dz_b, offset_half))
                         return bool(_ok and _r)
@@ -946,18 +1020,24 @@ def layer1(geo, task, target, length_frozen=True, spread_y=0.0, offset_half=OFFS
         rng_deg = [r if r else (-180.0, 180.0) for r in (geo.get('ranges') or [])]
         # ⛔ Bug 83: 自分の関節軸に平行なリンク（縦型の根元の柱。ヨー関節）は面の中で振れず、肩の高さを上げるだけ。
         #   B（`planar_chain_reach`）と同じ規則で外し、その長さを肩の高さへ回す
+        #   ⭐ Bug 118 の残り（zxxz）: 柱は根元から続く分だけ。先のねじれのリンクは前のリンクの延長（`split_pillar`）
         o_len, o_rad, o_rng, par_h = [], [], [], 0.0
         _ax = geo.get('axes') or []
         _dirs = geo.get('dirs') or []
-        for i, l in enumerate(lengths):
-            if i < len(_ax) and i < len(_dirs):
-                a = np.array(_ax[i], dtype=float); a = a / (np.linalg.norm(a) + 1e-12)
-                if abs(float(np.dot(_dirs[i], a))) > 0.99:
-                    par_h += l
-                    continue
-            o_len.append(l)
-            o_rad.append(geo['radii'][i] if i < len(geo['radii']) else 0.0)
-            o_rng.append(rng_deg[i] if i < len(rng_deg) else (-180.0, 180.0))
+        if len(_ax) == len(lengths) and len(_dirs) == len(lengths):
+            _par, o_len, _prng, _parts, _ = split_pillar(lengths, _dirs, _ax, geo.get('ranges'))
+            par_h = float(sum(_par))
+            o_rng = [r if r else (-180.0, 180.0) for r in _prng]
+            # 半径は延長の元になったリンクのうち太い方（障害物との隙間を小さめに見ない側）
+            _i, o_rad = len(_par), []
+            for p in _parts:
+                o_rad.append(max(geo['radii'][_i:_i + len(p)] or [0.0]))
+                _i += len(p)
+        else:
+            for i, l in enumerate(lengths):
+                o_len.append(l)
+                o_rad.append(geo['radii'][i] if i < len(geo['radii']) else 0.0)
+                o_rng.append(rng_deg[i] if i < len(rng_deg) else (-180.0, 180.0))
         floor_rel = -float(base[2]) - par_h
         for ob in obstacles:
             op, oh = np.asarray(ob['pos'], float), np.asarray(ob['half'], float)
@@ -1712,6 +1792,26 @@ def self_check():
                                              length_frozen=True, fix_base=False, gear_ub=150.0)
         assert scaled_statics_findings(1.99, _F, _fat, _inf)[0][0] == 'info', '⛔ 水平の腕を伸ばした形に静力学の所見を出している'
     ADVICE[:] = _saved_advice
+
+    # ⑥ ⭐ 2026-11-30（Bug 118 の残り（zxxz））: 先端のねじれの関節のリンクは柱ではなく前のリンクの延長。
+    #   `e2e_a1v_ax_zxxz`（軸 z・x・x・z）は MuJoCo の順運動学で目標 (0.8, 0, 0.15) に 5.4 mm まで届き、肩の高さは 0.2395 m。
+    #   旧の分け方（自分の軸に平行なら位置によらず柱）は肩 0.516 m・先端のリンクを鎖から外し、到達を棄却していた
+    _zx = parse_arm_xml(_os.path.join(_os.path.dirname(_src), 'e2e_a1v_ax_zxxz.xml'))
+    _par, _perp, _, _parts, _ex = split_pillar(_zx['lengths'], _zx['dirs'], _zx['axes'], _zx['ranges'])
+    assert abs(sum(_par) - 0.2195) < 1e-6 and len(_perp) == 2 and abs(_perp[1] - (0.3308 + 0.2763)) < 1e-6 and _ex, \
+        ('⛔ zxxz の柱と鎖の分け方が違う（柱は根元の 0.2195 m だけ、先端の 0.2763 m は 0.3308 m の延長）', _par, _perp)
+    _sv = list(ADVICE)
+    _, _fz = layer1(_zx, 'reach', np.array([0.8, 0.0, 0.15]), True)
+    ADVICE[:] = _sv
+    assert not _fz, '⛔ zxxz の到達（順運動学で届く）を棄却している（Bug 118 の残り（zxxz） の再発）'
+    #   押し: 最も手前（0.65 m）は肘が曲がりきらず届かないが、名目の位置で触れる 0.794 m には順運動学で 5 mm まで届く
+    _sv = list(ADVICE)
+    _Fp, _fzp = layer1(_zx, 'pusher', np.array(list(map(float, _zx['cube']['pos']))), True)
+    ADVICE[:] = _sv
+    assert not _fzp, '⛔ zxxz の押し（名目の位置で触れられる）を棄却している（B が最も手前の 1 点しか見ていない、Bug 118 の残り（zxxz））'
+    print('✅ ねじれの関節と押しの触れうる位置（Bug 118 の残り（zxxz））: zxxz は柱 0.2195 m・先端のリンクを前の延長にして、'
+          '到達（順運動学で 5.4 mm）と押し（名目の位置で 5 mm）を通す')
+
     print(f'✅ 倍率の助言（Bug 118）と、その後の静力学（Bug 117）: 縦型 0.5 倍 → 1.76 倍（伸ばすと通り 1.75 倍では棄却）、18 kg は両立（147.9 N·m）・19 kg は両立しない（{_r[19.0][1]:.1f} N·m）、水平の腕は対象外')
 
     print('✅ Bug 50 回帰テスト 3 項目すべて通過')
