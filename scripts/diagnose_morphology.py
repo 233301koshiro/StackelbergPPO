@@ -1248,39 +1248,62 @@ def _planar_ik(vecs_xz, theta0, rngs, tx, tz, nphi=STATIC_NPHI):
 
     vecs_xz: 各リンクのゼロ姿勢での骨の長さ（運動学の長さ）、theta0: ゼロ姿勢での骨の向き（その body の座標で）。
     返す: (N, n) の関節角。nphi の刻みに由来する取りこぼしの幅（rad）も返す。
+    3 本のときは最後のリンクの向きを nphi で刻み、あわせて**各関節を可動域の端に置いた解を厳密に解いて足す**
+    （2026-11-30、Bug 120: 刻みだけだと、刻みより狭い可動域 — 固定した関節の 0〜0 など — に当たらず、届くのに解が無いと答えていた）。
     """
     L = np.asarray(vecs_xz, float)
     n = len(L)
-    sols = []
-    if n == 3:
-        phis = np.linspace(-np.pi, np.pi, nphi, endpoint=False)
-        cand_phi = phis
-    elif n == 2:
-        cand_phi = [None]
-    else:
+    if n not in (2, 3):
         return np.zeros((0, n)), None
-    for phi in cand_phi:
-        if n == 3:
-            wx, wz = tx - L[2] * np.sin(phi), tz - L[2] * np.cos(phi)
-        else:
-            wx, wz = tx, tz
-        d2 = wx * wx + wz * wz
-        c = (d2 - L[0] ** 2 - L[1] ** 2) / (2 * L[0] * L[1])
-        if abs(c) > 1:
-            continue
-        for s in (1.0, -1.0):
-            b = s * np.arccos(c)                       # 2 本目の絶対角 − 1 本目の絶対角
-            a1 = np.arctan2(wx, wz) - np.arctan2(L[1] * np.sin(b), L[0] + L[1] * np.cos(b))
-            absang = [a1, a1 + b] + ([phi] if n == 3 else [])
-            # 絶対角（骨の向き）→ 関節角: q_i = (abs_i − θ0_i) − (abs_{i−1} − θ0_{i−1})
-            q, prev = [], 0.0
-            for i in range(n):
-                cur = absang[i] - theta0[i]
-                q.append(cur - prev)
-                prev = cur
-            q = (np.array(q) + np.pi) % (2 * np.pi) - np.pi
-            if all(rngs[i][0] - 1e-9 <= q[i] <= rngs[i][1] + 1e-9 for i in range(n)):
-                sols.append(q)
+
+    def _two(La, Lb, wx, wz):
+        """2 本の鎖で (wx, wz) に届く (1 本目の絶対角, 2 本目の絶対角) の組。"""
+        c = (wx * wx + wz * wz - La ** 2 - Lb ** 2) / (2 * La * Lb)
+        if abs(c) > 1 + 1e-12:
+            return []
+        c = min(1.0, max(-1.0, c))
+        out = []
+        for sg in (1.0, -1.0):
+            b = sg * np.arccos(c)                      # 2 本目の絶対角 − 1 本目の絶対角
+            a1 = np.arctan2(wx, wz) - np.arctan2(Lb * np.sin(b), La + Lb * np.cos(b))
+            out.append((a1, a1 + b))
+        return out
+
+    def _rigid(La, Lb, d):
+        """2 本を相対角 d で固めたときの、まとめた骨の長さと、1 本目の向きからのずれ。"""
+        x, z = Lb * np.sin(d), La + Lb * np.cos(d)
+        return float(np.hypot(x, z)), float(np.arctan2(x, z))
+
+    cands = []                                         # 各リンクの絶対角の組
+    if n == 2:
+        cands += [list(p) for p in _two(L[0], L[1], tx, tz)]
+    else:
+        for phi in np.linspace(-np.pi, np.pi, nphi, endpoint=False):
+            cands += [[a1, a2, phi] for a1, a2 in _two(L[0], L[1], tx - L[2] * np.sin(phi), tz - L[2] * np.cos(phi))]
+        for i in range(3):
+            for qb in sorted(set(float(v) for v in rngs[i])):
+                if i == 0:                             # 1 本目の向きが決まる → 残り 2 本で届かせる
+                    a1 = qb + theta0[0]
+                    cands += [[a1, a2, a3] for a2, a3 in _two(L[1], L[2], tx - L[0] * np.sin(a1), tz - L[0] * np.cos(a1))]
+                elif i == 1:                           # 1・2 本目を固める
+                    d = qb + theta0[1] - theta0[0]
+                    M, mu = _rigid(L[0], L[1], d)
+                    cands += [[am - mu, am - mu + d, a3] for am, a3 in _two(M, L[2], tx, tz)]
+                else:                                  # 2・3 本目を固める
+                    d = qb + theta0[2] - theta0[1]
+                    M, mu = _rigid(L[1], L[2], d)
+                    cands += [[a1, am - mu, am - mu + d] for a1, am in _two(L[0], M, tx, tz)]
+    sols = []
+    for absang in cands:
+        # 絶対角（骨の向き）→ 関節角: q_i = (abs_i − θ0_i) − (abs_{i−1} − θ0_{i−1})
+        q, prev = [], 0.0
+        for i in range(n):
+            cur = absang[i] - theta0[i]
+            q.append(cur - prev)
+            prev = cur
+        q = (np.array(q) + np.pi) % (2 * np.pi) - np.pi
+        if all(rngs[i][0] - 1e-9 <= q[i] <= rngs[i][1] + 1e-9 for i in range(n)):
+            sols.append(q)
     step = (2 * np.pi / nphi) if n == 3 else 0.0
     return (np.array(sols) if sols else np.zeros((0, n))), step
 
@@ -1448,6 +1471,13 @@ def layer1_statics(chain, task, target, *, length_frozen, fix_base, gear_ub, gea
 
     # --- 所見をまとめる -------------------------------------------------------------------
     head = f'静力学（{lim_txt}）: 目標でタスクの荷重を支えられるか'
+    # 2026-11-30: リンクの自重を見る逆運動学を回したが、目標に届く姿勢が 1 つも無かった（第1層の幾何は棄却の側だけが確実なので起こる。Bug 119）。
+    #   旧はこの場合も「荷重がありません」と答えていたが、自重は荷重であり、判定できなかっただけ
+    ik_none = 'exact' in info and exact is None
+    if not loads and ik_none:
+        F.append(('warn', f'{head}。\n      静力学の逆運動学は、可動域の中で目標に届く姿勢を見つけられませんでした。\n'
+                          f'      **リンクの自重の静力学は判定していません**（第1層の幾何は棄却の側だけが確実なので、通っても届く姿勢があるとは限りません）'))
+        return F, False, info
     if not loads and exact is None:
         F.append(('info', f'{head}。\n      この課題には静力学で効くタスクの荷重がありません（先端の荷物もばねも無い）。'
                           f'{"箱は床と擦れないので（Bug 108）、押しに要る力も静力学では 0 です。" if task == "pusher" else ""}'
@@ -1473,7 +1503,9 @@ def layer1_statics(chain, task, target, *, length_frozen, fix_base, gear_ub, gea
     elif payload_ok and shoulder_fixed and detail and detail[0][0] == J[1]['name']:
         jn, tau_need, lim_j = detail[0][0], float(detail[0][1]), float(detail[0][2])
         over = tau_need > lim_j + 1e-9
-        how = (f'{detail[0][3]}。どの形でも同じ値（リンクの長さも最適化されるので、リンクの自重は入れていない。'
+        why_nolink = ('逆運動学が目標に届く姿勢を見つけなかったので' if ik_none
+                      else 'リンクの長さも最適化されるので')
+        how = (f'{detail[0][3]}。どの形でも同じ値（{why_nolink}、リンクの自重は入れていない。'
                f'腕の一部を肩の後ろへ回して自重で釣り合わせる形は考えない）')
         m_max = _payload_max(tau_need, 1, lim_j)
     else:
@@ -1897,6 +1929,21 @@ def self_check():
             assert _hk_judge(_p)[1] == _want, f'⛔ e2e_hockey_s035 を {_sc} 倍に伸ばした形の判定が {"棄却" if not _want else "通過"}（助言が最小で十分でない）'
     print('✅ ホッケーの倍率の助言（Bug 118 の残り（ホッケー））: e2e_hockey_s035（±0.25）は狙える向き 1.05 倍・全体 1.29 倍'
           '（1.29 倍に伸ばすと通り 1.28 倍では棄却）')
+
+    # ⑧ ⭐ 2026-11-30（Bug 120）: 静力学の逆運動学は、刻みより狭い可動域（固定した関節の 0〜0）でも解を見つける。
+    #   `e2e_a1v_fix4`（関節 4 を 0〜0 に固定）は幾何で届く（残り 0.010 m）のに、旧は姿勢 0 個で「荷重がありません」と答えていた。
+    #   姿勢が見つからないとき（e2e_b1v。幾何でも棄却される）は「荷重が無い」ではなく「判定していない」と言う
+    _k = dict(length_frozen=True, fix_base=True, gear_ub=150.0)
+    _t8 = np.array([0.8, 0.0, 0.15])
+    _F8, _f8, _i8 = layer1_statics(parse_statics_chain(_os.path.join(_os.path.dirname(_src), 'e2e_a1v_fix4.xml')), 'reach', _t8, **_k)
+    assert _i8.get('exact') is not None and not _f8 and any(k == 'ok' and '自重' in m for k, m in _F8), \
+        ('⛔ e2e_a1v_fix4 で静力学の逆運動学が姿勢を見つけない（Bug 120 の再発: 固定した関節の可動域を刻みが拾わない）', _F8)
+    _n8 = int(_i8['exact']['n'])
+    _F8, _f8, _i8 = layer1_statics(parse_statics_chain(_os.path.join(_os.path.dirname(_src), 'e2e_b1v.xml')), 'reach', _t8, **_k)
+    assert 'exact' in _i8 and _i8['exact'] is None and _F8[-1][0] == 'warn' and '判定していません' in _F8[-1][1], \
+        ('⛔ 姿勢が見つからないのに「判定していない」と言わない（Bug 120）', _F8)
+    print(f'✅ 静力学の逆運動学（Bug 120）: e2e_a1v_fix4（関節 4 を固定）で姿勢 {_n8} 個・自重を支えられる、'
+          'e2e_b1v は姿勢が無く「判定していない」')
 
     print(f'✅ 倍率の助言（Bug 118）と、その後の静力学（Bug 117）: 縦型 0.5 倍 → 1.76 倍（伸ばすと通り 1.75 倍では棄却）、18 kg は両立（147.9 N·m）・19 kg は両立しない（{_r[19.0][1]:.1f} N·m）、水平の腕は対象外')
 
