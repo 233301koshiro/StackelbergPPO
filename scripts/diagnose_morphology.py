@@ -615,6 +615,16 @@ def layer1(geo, task, target, length_frozen=True, spread_y=0.0, offset_half=OFFS
         findings.append(('info', f'到達可能な範囲は半径 {r_min:.3f}〜{r_max:.3f} m のドーナツ状'
                                  f'（1本のリンクが長すぎて中心付近には届きません）'))
 
+    # ⭐ 2026-11-30（Bug 118）: 倍率の助言は「距離 dist に届くのに要る最小の倍率」をこの関数で出す。
+    #   平面の腕は届く範囲が倍率に比例するので dist / r_max。長さが固定の非平面の腕は下で置き換える
+    #   （肩の高さを決める柱も一緒に伸びるので、高さの差が比例しない）。None は「伸ばしても届かない」。
+    def _need_scale(dist):
+        return dist / r_max
+
+    def _adv(dist):
+        _s = _need_scale(dist)
+        return f'{scale_advice(_s):.2f}' if _s is not None else '—（10 倍に伸ばしても届かない）'
+
     # 非平面アームでは「リンク長の総和＝水平リーチ」が成り立たない。根元の関節軸に平行なリンクは、
     # その軸まわりの回転では水平に伸びず**肩の高さを上げるだけ**である
     # （tripo_arm_v3 の根元 0.202 m の鉛直支柱がこれ。総和 1.002 m に対し水平限界は 0.797 m）。
@@ -662,7 +672,32 @@ def layer1(geo, task, target, length_frozen=True, spread_y=0.0, offset_half=OFFS
                 msg += (f'\n      → 目標の高さ {float(target[2]):.3f} m での**水平到達限界は約 {lim:.3f} m**。'
                         f'以降の判定はこの値で行います。')
                 # 総和で判定すると「届く」と誤答する（v3・目標 0.8 m がまさにこれ）。
+                _r_tot = r_max
                 r_max = min(r_max, lim)
+                if length_frozen:
+                    # ⭐ Bug 118: 腕全体を s 倍にすると（`make_scaled_arm.py` と同じ。根元の台の高さだけ据え置き）、
+                    #   水平に伸びるリンクも肩の高さを決める柱も s 倍になる。高さの差 `target_z − 肩の高さ` は比例しないので、
+                    #   旧の dist / r_max（一様比）は縦型の 0.5 倍で 4.34 倍と答えた（実際は 1.76 倍で届く）。
+                    #   届く範囲を倍率の関数として書き、二分探索する。
+                    _tz, _bz, _par, _lh = float(target[2]), float(base[2]), float(sum(par)), float(l_h)
+
+                    def _r_at(sc):
+                        _dz = _tz - (_bz + sc * _par)
+                        return min(sc * _r_tot, float(np.sqrt(max(0.0, (sc * _lh) ** 2 - _dz ** 2))))
+
+                    def _need_scale(dist):
+                        if _r_at(1.0) >= dist:
+                            return 1.0
+                        _lo, _hi = 1.0, 10.0
+                        if _r_at(_hi) < dist:
+                            return None
+                        for _ in range(40):
+                            _mid = (_lo + _hi) / 2.0
+                            if _r_at(_mid) >= dist:
+                                _hi = _mid
+                            else:
+                                _lo = _mid
+                        return _hi
 
                 # ⭐ B（9-72）: 可動域を入れた到達判定。**棄却の側だけが確実**になるよう、
                 #   格子の分解能から保証できるときだけ「届かない」と言う。
@@ -703,7 +738,9 @@ def layer1(geo, task, target, length_frozen=True, spread_y=0.0, offset_half=OFFS
                     #   ⭐ **同じ判定関数を倍率について二分探索する**のが唯一正しい。
                     def _reaches(sc):
                         _p = [l * sc for l in perp]
-                        _ok, _r, _, _ = (planar_chain_reach(_p, perp_rng, d_b, dz_b)
+                        # ⭐ Bug 118: 柱（par）も sc 倍に伸びるので、肩の高さとの差も倍率で変わる（凍結モードだけ）
+                        _dz = (float(target[2]) - (float(base[2]) + sc * sum(par))) if length_frozen else dz_b
+                        _ok, _r, _, _ = (planar_chain_reach(_p, perp_rng, d_b, _dz)
                                          if length_frozen else
                                          zonotope_chain_reach(_p, perp_rng, d_b, dz_b, offset_half))
                         return bool(_ok and _r)
@@ -742,10 +779,9 @@ def layer1(geo, task, target, length_frozen=True, spread_y=0.0, offset_half=OFFS
 
         if d > r_max:
             fatal = True
-            need = d / r_max
             findings.append(('fatal',
                 f'**腕が短すぎて目標に届きません**（届く範囲は {r_max:.3f} m まで、目標は {d:.3f} m 先）。\n'
-                f'      → 腕全体を **{scale_advice(need):.2f} 倍**に伸ばしてください。\n'
+                f'      → 腕全体を **{_adv(d)} 倍**に伸ばしてください。\n'
                 f'      　（これが判定を覆すのに必要な最小の倍率です。'
                 f'余裕を上乗せすると到達精度はむしろ単調に悪化します。実験系譜 9-11）'))
         elif d < r_min:
@@ -828,7 +864,7 @@ def layer1(geo, task, target, length_frozen=True, spread_y=0.0, offset_half=OFFS
                     f'（{n_blocked}/{len(ys)} の位置で、ゴールへ通る向きが 1 つも作れない）。\n'
                     f'      届く範囲は {r_max:.3f} m ですが、打点は最も近いものでも'
                     f' **{worst_need:.3f} m** 先です（パック y={worst_y:+.2f}）。\n'
-                    f'      → 腕全体を **{scale_advice(worst_need / r_max):.2f} 倍**に伸ばしてください。\n'
+                    f'      → 腕全体を **{_adv(worst_need)} 倍**に伸ばしてください。\n'
                     f'      　（届くだけでは足りません。**飛ばしたい向きの反対側に回り込む**必要があります）'))
 
     elif task == 'pusher':
@@ -854,7 +890,7 @@ def layer1(geo, task, target, length_frozen=True, spread_y=0.0, offset_half=OFFS
                 findings.append(('fatal',
                     f'**腕が短すぎて対象に触れません**'
                     f'（届く範囲 {r_max:.3f} m、最も手前に来た話でも {near_reject:.3f} m 先）。\n'
-                    f'      → 腕全体を **{scale_advice(near_advise / r_max):.2f} 倍**に伸ばしてください'
+                    f'      → 腕全体を **{_adv(near_advise)} 倍**に伸ばしてください'
                     f'（⭐ **最も奥に来た話でも箱を {push_stroke:.2f} m 押し込める倍率**）。\n'
                     f'      　（これが判定を覆すのに必要な最小の倍率です。'
                     f'余裕を上乗せすると到達精度はむしろ単調に悪化します。実験系譜 9-11）'))
@@ -886,7 +922,7 @@ def layer1(geo, task, target, length_frozen=True, spread_y=0.0, offset_half=OFFS
                         f'**対象が端に来たとき腕が届きません**'
                         f'（届く範囲 {r_max:.3f} m、端の対象は {far:.3f} m 先）。\n'
                         f'      中央だけなら届くので、**この形態はこのタスクには使えません**。\n'
-                        f'      → 腕を **{scale_advice(far / r_max):.2f} 倍**に伸ばすか、'
+                        f'      → 腕を **{_adv(far)} 倍**に伸ばすか、'
                         f'対象のばらつきを **±{s_ok:.2f} m 以下**に狭めてください。'))
                 elif far / r_max > 0.9:
                     findings.append(('warn',
@@ -1534,9 +1570,9 @@ def statics_after_scale(xml_path, scale, task, target, **kw):
     ⭐ なぜ要るか: 倍率の助言は幾何（届くか）だけから出す。伸ばすとリンクの自重とそのモーメントの腕が増えるので、
       届かせる倍率に伸ばした形が、目標で荷重を支えられなくなることがある。そのとき助言は
       「届くことと支えることが両立しない」＝腕全体を伸ばす直し方は無い、と言わなければならない。
-      例: 縦型 `e2e_a1v_phys_arm171` の 0.5 倍は目標 (0.8, 0, 0.6) に届かず 4.34 倍の助言が出る。伸ばした形は
-      荷物 17 kg なら肩 149.6 N·m で支えられ、18 kg なら 157.5 N·m で支えられない。元の短い形では荷物だけのトルク
-      141 N·m しか数えないので、この掛け直しが無いと 18 kg を見逃す（`--self-check` で固定）。
+      例: 縦型 `e2e_a1v_phys_arm171` の 0.5 倍は目標 (0.8, 0, 0.6) に届かず 1.76 倍の助言が出る（Bug 118 の後）。伸ばした形は
+      荷物 18 kg なら肩 147.9 N·m で支えられ、19 kg なら約 155.7 N·m で支えられない。元の短い形では荷物だけのトルク
+      149.1 N·m しか数えないので、この掛け直しが無いと 19 kg を見逃す（`--self-check` で固定）。
     伸ばし方は `make_scaled_arm.py` と同じ関数（ファイルは一時ディレクトリにだけ作る）。返り値は `layer1_statics` と同じ。
     """
     import tempfile
@@ -1653,22 +1689,30 @@ def self_check():
         open(_half, 'w', encoding='utf-8').write(scale_xml_text(open(_src, encoding='utf-8').read(), 0.5)[0])
         ADVICE.clear()
         _, _fh = layer1(parse_arm_xml(_half), 'reach', _tgt, True)
-        assert _fh and abs(max(ADVICE) - 4.34) < 1e-9, ('⛔ 縦型の 0.5 倍の助言が 4.34 倍でない', ADVICE)
+        assert _fh and abs(max(ADVICE) - 1.76) < 1e-9, ('⛔ 縦型の 0.5 倍の助言が 1.76 倍でない（Bug 118: 柱も伸びる）', ADVICE)
+        # Bug 118: 助言の倍率で伸ばすと通り、0.01 小さいと通らない（最小で十分）
+        for _sc, _want in ((max(ADVICE), False), (round(max(ADVICE) - 0.01, 2), True)):
+            _p = _os.path.join(_td, f'h{_sc}.xml')
+            open(_p, 'w', encoding='utf-8').write(scale_xml_text(open(_half, encoding='utf-8').read(), _sc)[0])
+            _sv = list(ADVICE)
+            _, _f = layer1(parse_arm_xml(_p), 'reach', _tgt, True)
+            ADVICE[:] = _sv
+            assert _f == _want, (f'⛔ {_sc} 倍で伸ばした形の判定が {"棄却" if _f else "通過"}（Bug 118 の再発）')
         _k = dict(length_frozen=True, fix_base=True, gear_ub=150.0)
-        _, _f0, _ = layer1_statics(parse_statics_chain(_half), 'reach', _tgt, payload=18.0, **_k)
-        assert not _f0, '⛔ 短い形のまま（荷物だけ 141 N·m）で 18 kg を棄却している。この検査の前提が変わった'
+        _, _f0, _ = layer1_statics(parse_statics_chain(_half), 'reach', _tgt, payload=19.0, **_k)
+        assert not _f0, '⛔ 短い形のまま（荷物だけ 149.1 N·m）で 19 kg を棄却している。この検査の前提が変わった'
         _r = {}
-        for _mp in (17.0, 18.0):
+        for _mp in (18.0, 19.0):
             _F, _fat, _inf = statics_after_scale(_half, max(ADVICE), 'reach', _tgt, payload=_mp, **_k)
             _r[_mp] = (scaled_statics_findings(max(ADVICE), _F, _fat, _inf)[1], float(_inf['payload']['tau']))
-        assert not _r[17.0][0] and abs(_r[17.0][1] - 149.64) < 0.05, ('⛔ 17 kg は 4.34 倍で両立するはず（肩 149.6 N·m）', _r)
-        assert _r[18.0][0] and abs(_r[18.0][1] - 157.48) < 0.05, ('⛔ 18 kg は 4.34 倍で両立しないはず（肩 157.5 N·m）', _r)
+        assert not _r[18.0][0] and abs(_r[18.0][1] - 147.87) < 0.05, ('⛔ 18 kg は 1.76 倍で両立するはず（肩 147.9 N·m）', _r)
+        assert _r[19.0][0] and _r[19.0][1] > 150.0, ('⛔ 19 kg は 1.76 倍で両立しないはず', _r)
         # 水平の腕は自重が関節のトルクにならないので、伸ばしても何も言わない
         _F, _fat, _inf = statics_after_scale(_os.path.join(_os.path.dirname(_src), 'e2e_b1.xml'), 1.99, 'pusher', None,
                                              length_frozen=True, fix_base=False, gear_ub=150.0)
         assert scaled_statics_findings(1.99, _F, _fat, _inf)[0][0] == 'info', '⛔ 水平の腕を伸ばした形に静力学の所見を出している'
     ADVICE[:] = _saved_advice
-    print('✅ 倍率の助言の後の静力学: 縦型 0.5 倍 → 4.34 倍で 17 kg は両立（149.6 N·m）・18 kg は両立しない（157.5 N·m）、水平の腕は対象外')
+    print(f'✅ 倍率の助言（Bug 118）と、その後の静力学（Bug 117）: 縦型 0.5 倍 → 1.76 倍（伸ばすと通り 1.75 倍では棄却）、18 kg は両立（147.9 N·m）・19 kg は両立しない（{_r[19.0][1]:.1f} N·m）、水平の腕は対象外')
 
     print('✅ Bug 50 回帰テスト 3 項目すべて通過')
     print('✅ 9-368 静力学: 荷物 10 kg を通し 20 kg を棄却（荷重だけ・自重込みとも）、ばね k 900 の下界 209.25 N·m（9-354）・'
