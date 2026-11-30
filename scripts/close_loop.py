@@ -63,6 +63,10 @@ def judge(xml, task, spread_y, tip_ub=None, target=None, payload=0.0, gear_ub=No
     f1, fatal = D.layer1(geo, task, np.array(target, dtype=float),
                          length_frozen=True, spread_y=spread_y, tip_ub=tip_ub)
     scale = max(D.ADVICE) if D.ADVICE else None
+    if scale is not None and fatal:
+        # ⭐ 2026-11-30: 個々の倍率の最大で第1層の幾何をすべて同時に通るかを確かめ、通らなければ通る最小の倍率に替える
+        #   （通る倍率が区間の判定がある。`D.joint_scale`）。4 倍までに無ければ倍率の助言は無い扱い
+        scale, _, _ = D.joint_scale(path, task, target, scale, length_frozen=True, spread_y=spread_y, tip_ub=tip_ub)
     fs, fatal_s, _ = D.layer1_statics(D.parse_statics_chain(path), task, target if task == 'reach' else None,
                                       length_frozen=True, fix_base=True,
                                       gear_ub=float(D.STATIC_GEAR_UB if gear_ub is None else gear_ub),

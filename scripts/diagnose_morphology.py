@@ -1747,6 +1747,60 @@ def statics_after_scale(xml_path, scale, task, target, **kw):
     return layer1_statics(chain, task, target, **kw)
 
 
+def joint_scale(xml_path, task, target, s0, **l1kw):
+    """個々の棄却の倍率の最大 s0 から、第1層の幾何のすべてを**同時に**通る最小の倍率を探す（2026-11-30）。
+
+    ⭐ なぜ要るか: 個々の倍率は、その判定を覆す最小の倍率なので、全体の最小はその最大 s0 以上。
+      ただし通る倍率が区間の判定がある（ホッケーの狙える向き: 伸ばしすぎると根元の近くに打てない範囲が広がる。
+      `rrbot_arm2` は 1.25〜1.90 倍。Bug 118 の残り（ホッケー））ので、s0 で別の判定がまた棄却しうる。
+      s0 で通ればそれが答え。通らなければ上へ 0.05 刻みで最初に通る倍率を探し、0.01 刻みで詰める（上限 4 倍）。
+    倍率では直らない棄却（目標の高さが腕の面から外れている等）があれば、4 倍まで探しても通らない。
+    伸ばし方は `statics_after_scale` と同じ。返り値: (倍率 または None, s0 で通ったか, s0 で残る棄却の 1 行目のリスト)。
+    ADVICE は呼ぶ前の状態に戻す。
+    """
+    import tempfile
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from make_scaled_arm import scale_xml_text
+    src = open(xml_path, encoding='utf-8').read()
+    tgt = np.array(target, dtype=float)
+
+    def _run(k):
+        with tempfile.TemporaryDirectory() as td:
+            p = os.path.join(td, 'scaled.xml')
+            with open(p, 'w', encoding='utf-8') as f:
+                f.write(scale_xml_text(src, k / 100.0)[0])
+            g = parse_arm_xml(p)
+        sv = list(ADVICE)
+        try:
+            return layer1(g, task, tgt, **l1kw)
+        finally:
+            ADVICE[:] = sv
+
+    def _fatal(k):
+        return _run(k)[1]
+
+    k0 = int(round(s0 * 100))
+    F0, f0 = _run(k0)
+    if not f0:
+        return k0 / 100.0, True, []
+    remain = [m.splitlines()[0].replace('**', '') for kd, m in F0 if kd == 'fatal']
+    lo, hi = k0, None
+    for k in range(k0 + 5, 401, 5):
+        if not _fatal(k):
+            hi = k
+            break
+        lo = k
+    if hi is None:
+        return None, False, remain
+    while hi - lo > 1:
+        mid = (lo + hi) // 2
+        if _fatal(mid):
+            lo = mid
+        else:
+            hi = mid
+    return hi / 100.0, False, remain
+
+
 def scaled_statics_findings(scale, F, fatal, info):
     """`statics_after_scale` の結果を、助言を受けての所見 1 つにする。(所見, 両立しないか)。"""
     # ⛔ 2026-11-30（Bug 119）: 旧は `k in info` で、逆運動学が姿勢を 1 つも見つけないと `info['exact'] = None` が入り、
@@ -1942,6 +1996,22 @@ def self_check():
     _F8, _f8, _i8 = layer1_statics(parse_statics_chain(_os.path.join(_os.path.dirname(_src), 'e2e_b1v.xml')), 'reach', _t8, **_k)
     assert 'exact' in _i8 and _i8['exact'] is None and _F8[-1][0] == 'warn' and '判定していません' in _F8[-1][1], \
         ('⛔ 姿勢が見つからないのに「判定していない」と言わない（Bug 120）', _F8)
+    # ⑨ ⭐ 2026-11-30: 個々の倍率の最大で第1層の幾何をすべて同時に通るかを、伸ばした XML で確かめる（joint_scale）。
+    #   `rrbot_arm2` のホッケー（パック 1 点）は狙える向きの通る倍率が区間で、下から始めれば最小の 1.21 倍、
+    #   区間より上の 2.5 倍から始めれば 4 倍まで通らない。目標の高さが面から外れる `rrbot_arm_box` の到達は倍率では直らない
+    _ra2 = _os.path.join(_os.path.dirname(_src), 'rrbot_arm2.xml')
+    _g9 = parse_arm_xml(_ra2)
+    _c9 = np.array(list(map(float, _g9['cube']['pos'])), dtype=float)
+    _d9, _r9 = float(_g9['cube']['half']) + tip_radius(_g9), float(np.linalg.norm(_c9[:2]))
+    _c9[:2] *= (_r9 - _d9) / _r9
+    _j_lo = joint_scale(_ra2, 'hockey', _c9, 1.0, length_frozen=True)
+    _j_hi = joint_scale(_ra2, 'hockey', _c9, 2.5, length_frozen=True)
+    assert _j_lo[:2] == (1.21, False) and _j_hi[0] is None, ('⛔ joint_scale が区間の下から最小を、上から「無い」を返さない', _j_lo, _j_hi)
+    _j_box = joint_scale(_os.path.join(_os.path.dirname(_src), 'rrbot_arm_box.xml'), 'reach', [0.8, 0.0, 0.15], 1.46, length_frozen=True)
+    assert _j_box[0] is None and any('目標の高さ' in r for r in _j_box[2]), ('⛔ 倍率では直らない棄却を名指ししない', _j_box)
+    print('✅ 倍率の助言の組み合わせ（joint_scale）: rrbot_arm2 のホッケーは 1.0 倍から 1.21 倍・2.5 倍からは無し、'
+          'rrbot_arm_box の到達は目標の高さが残って無し')
+
     print(f'✅ 静力学の逆運動学（Bug 120）: e2e_a1v_fix4（関節 4 を固定）で姿勢 {_n8} 個・自重を支えられる、'
           'e2e_b1v は姿勢が無く「判定していない」')
 
@@ -2122,6 +2192,27 @@ def main():
                        cube_noise=(CUBE_POS_NOISE if args.cube_noise is None else args.cube_noise),
                        push_stroke=args.push_stroke)
     groups = [('第1層: 設計図だけで分かること（学習不要）', f1)]
+    # ⭐ 2026-11-30: 個々の倍率の最大で、第1層の幾何のすべてを同時に通るかを確かめる（`joint_scale` の docstring）。
+    #   長さが固定のときだけ（長さも最適化する設定は XML の長さを伸ばしても探索の範囲が変わらない）
+    if ADVICE and length_frozen:
+        _s0 = max(ADVICE)
+        _sj, _ok0, _rem = joint_scale(os.path.join(ASSET_DIR, f'{args.xml}.xml'), args.task, args.target, _s0,
+                                length_frozen=length_frozen, spread_y=args.spread_y, tip_ub=args.tip_ub,
+                                offset_half=(OFFSET_HALF if args.offset_half is None else args.offset_half),
+                                cube_noise=(CUBE_POS_NOISE if args.cube_noise is None else args.cube_noise),
+                                push_stroke=args.push_stroke)
+        _rem_txt = '\n'.join(f'        ・{r}' for r in _rem)
+        if _sj is None:
+            ADVICE.clear()
+            f1.append(('fatal', f'個々の指摘の倍率の最大 {_s0:.2f} 倍に伸ばしても、次の指摘が残ります（伸ばした XML で確かめた）:\n{_rem_txt}\n'
+                                f'      **4 倍までに、第1層の幾何をすべて同時に通る倍率はありません**。'
+                                f'\n      → 腕全体を一様に伸ばすだけでは直りません。上の指摘の本文に従ってください'))
+        elif _ok0:
+            f1.append(('info', f'個々の指摘の倍率の最大 {_s0:.2f} 倍に伸ばした形は、第1層の幾何をすべて同時に通ります（伸ばした XML で確かめた）'))
+        else:
+            ADVICE.append(_sj)
+            f1.append(('fatal', f'個々の指摘の倍率の最大 {_s0:.2f} 倍に伸ばしても、次の指摘が残ります（伸ばした XML で確かめた。通る倍率が区間の判定があるため）:\n{_rem_txt}\n'
+                                f'      → 第1層の幾何をすべて同時に通る最小の倍率は **{_sj:.2f} 倍**です'))
 
     # ⭐ 9-368: 第1層の静力学（ギア比による棄却）。手で渡した値は上書きしない
     import json
