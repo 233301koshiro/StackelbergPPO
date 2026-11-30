@@ -376,8 +376,9 @@ def ranking_forms():
     # 11-30 夜: 結果②で比べる中腕と長腕の 2 つだけにした（ユーザー「結果③のスライドとこれは噛み合ってないし、見た人が最初に疑問に思うことに
     # 直結しているかわからない」）。根元重・先端重は付録（pair_forms.png）、短腕は結果①の形。「結果③」の括弧は今の結果③（部品）と食い違っていた。
     # 目標と箱の線は残す（長腕が目標を大きく越える＝到達で長すぎると不利、が見える）
-    forms = [('中腕', 'mid'), ('長腕', 'long')]
-    _draw_forms(forms, [], 'ranking_forms.png', figsize=(8.0, 2.9), FS=26, X_VAL=1.56, xlim=(-0.62, 2.2))
+    # 12-01: 基本形を上に足した（ユーザー、19 枚目のメモ「短腕を消して代わりに基本形をのせる」）。中腕・長腕が基本形の何倍かが見える
+    forms = [('基本形', 'base'), ('中腕', 'mid'), ('長腕', 'long')]
+    _draw_forms(forms, [], 'ranking_forms.png', figsize=(8.0, 3.6), FS=26, X_VAL=1.56, xlim=(-0.82, 2.2))
 
 
 def _draw_forms(forms, groups, name, gap_after=None, figsize=(8.6, 4.6), FS=22, marks=True,
@@ -387,6 +388,9 @@ def _draw_forms(forms, groups, name, gap_after=None, figsize=(8.6, 4.6), FS=22, 
     col = ['#888888'] + LINK_COLORS
 
     def links(n):
+        if n == 'base':
+            # 基本形（1.0 倍）は学習に使っていないので XML が無い。短腕（0.5 倍）の長さを 2 倍して描く（太さは倍率で変えない。make_thesis_figures.py の fig_arm_forms と同じ）
+            return [(2 * L, r) for L, r in links('short')]
         body = ET.parse(ROOT / f'assets/mujoco_envs/tripo_arm_v2c_pj_{n}_phys_arm171.xml').getroot().find('worldbody/body')
         out = []
         for g in body.iter('geom'):
@@ -494,7 +498,7 @@ def freeze_bands():
     import make_thesis_figures as T
     FS = 20
     rows = [('形も最適化\n（提案）', ['tripo_pjp_mid_phys_vp', 'tripo_pjp_mid_phys_s2_ws_vp', 'tripo_pjp_mid_phys_s3_vp'], '#2a78d6'),
-            ('形を凍結\n（制御だけ）', ['tripo_pjp_mid_frozen_phys_fx_vp', 'tripo_pjp_mid_frozen_phys_fx_s2_vp',
+            ('形を固定\n（制御だけ）', ['tripo_pjp_mid_frozen_phys_fx_vp', 'tripo_pjp_mid_frozen_phys_fx_s2_vp',
                                    'tripo_pjp_mid_frozen_phys_fx_s3_vp'], '#eb6834')]
     vv = [[T.running_best(T.curve(r)[1])[-1] for r in rs] for _, rs, _ in rows]
     print('[freeze_bands] ' + ' / '.join(f'{lab.split(chr(10))[0]} ' + ' '.join(f'{v:.2f}' for v in x) for (lab, _, _), x in zip(rows, vv)))
