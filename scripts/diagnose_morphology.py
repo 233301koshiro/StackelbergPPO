@@ -442,8 +442,14 @@ def obstacle_free_reach(lengths, radii, ranges_deg, d, dz, box, steps=None, floo
     return True, n_reach, n_free, best
 
 
-def zonotope_chain_reach(lengths, ranges_deg, d, dz, offset_half, budget=ZONO_GRID_BUDGET):
+def zonotope_chain_reach(lengths, ranges_deg, d, dz, offset_half, budget=ZONO_GRID_BUDGET, d_hi=None, dz_hi=None):
     """B の設計モード版（9-91）: `planar_chain_reach` と対になる関数。
+
+    `d_hi`・`dz_hi` を渡すと、点ではなく長方形 [d, d_hi] × [dz, dz_hi] のどこかに届くかを見る
+    （⭐ 2026-11-30、Bug 118 の残り（設計モードの押しの B）: 凍結モードの `planar_chain_reach` と同じ。
+    動かないリンクのある `bone_len`（軸6）では内側の穴ができ、最も手前の 1 点だけでは届く形を棄却しうる）。
+    長方形の点も変数に足した箱制約つき最小二乗 `min ||A t − p||  s.t. t ∈ 箱, p ∈ 長方形` で厳密に解く。
+    渡さなければ従来どおりの点で、出力は前と同じ。
 
     設計モードでは各リンクの bone_offset の (dx, dz) 成分が箱
     `[-offset_half, +offset_half] × [l-offset_half, l+offset_half]` の中で
@@ -497,10 +503,21 @@ def zonotope_chain_reach(lengths, ranges_deg, d, dz, offset_half, budget=ZONO_GR
     for i, l in enumerate(lengths):
         lo[2 * i], hi[2 * i], lo[2 * i + 1], hi[2 * i + 1] = link_box(l, offset_half)
     target = np.array([d, dz])
+    rect = d_hi is not None or dz_hi is not None
+    if rect:
+        # 長方形の点 p も変数にする（A t − p を 0 へ）。lsq_linear は下限 < 上限を要求するので、幅 0 の辺には極小の幅を足す
+        _e = 1e-9
+        _dh = d if d_hi is None else float(d_hi)
+        _zh = dz if dz_hi is None else float(dz_hi)
+        lo = np.concatenate([lo, [d, dz]])
+        hi = np.concatenate([hi, [max(_dh, d + _e), max(_zh, dz + _e)]])
+        target = np.zeros(2)
 
     dmin = math.inf
     M = acc.shape[1]
-    A = np.zeros((2, 2 * n))
+    A = np.zeros((2, 2 * n + (2 if rect else 0)))
+    if rect:
+        A[:, 2 * n:] = -np.eye(2)
     for m in range(M):
         for i in range(n):
             c, s = cosA[i, m], sinA[i, m]
@@ -758,7 +775,7 @@ def layer1(geo, task, target, length_frozen=True, spread_y=0.0, offset_half=OFFS
                 #   A（全長）は「伸ばせば届くか」を見るが、**関節が曲がらなければ届かない**
                 #   ことは見ていない。両者は独立で、どちらかに掛かれば棄却する。
                 d_b = float(np.linalg.norm(target[:2] - base[:2]))
-                box_b = None          # 押しの凍結モードだけ: 先端の中心が手前の面に触れうる長方形（水平の上端・高さの下端と上端）
+                box_b = None          # 押しだけ: 先端の中心が手前の面に触れうる長方形（水平の上端・高さの下端と上端）
                 if task == 'pusher' and geo.get('cube') is not None:
                     # ⭐ Bug 50: 対象は手前の面まで。**さらに先端半径ぶん手前で触れる。**
                     # ⭐ Bug 51: これも棄却側の検査なので**最も有利な位置**で見る。
@@ -769,9 +786,12 @@ def layer1(geo, task, target, length_frozen=True, spread_y=0.0, offset_half=OFFS
                     #   最も手前の 0.65 m に届かず（残り 0.079 m）棄却されたが、名目の位置で触れる 0.794 m には
                     #   順運動学で 5 mm まで届く。触れうる位置の全体（箱が最も遠く・先端の半径が 0 のときまで、
                     #   面の高さの下端から上端まで）のどこにも届かないときだけ棄却する
-                    if length_frozen:
-                        box_b = (float(np.linalg.norm(target[:2] - base[:2])) - _half_b + cube_noise,
-                                 float(target[2]) - _half_b, float(target[2]) + _half_b)
+                    #   ⭐ 同じ日（Bug 118 の残り（設計モードの押しの B））: 設計モードも同じ長方形で見る。
+                    #   リンクを縮められる箱（rel_frac・±0.5 m）では穴ができにくいが、動かないリンクのある
+                    #   `bone_len`（軸6）では穴ができ、最も手前の 1 点だけでは届く形を棄却しうる（2 本 0.5 m・肘 ±90° の
+                    #   腕で、0.65 m は残り 0.057 m で棄却、0.75 m には届く）。高さは下の dz_b（設計モードは 0）を中心に面の高さ
+                    box_b = (float(np.linalg.norm(target[:2] - base[:2])) - _half_b + cube_noise,
+                             float(target[2]) - _half_b, float(target[2]) + _half_b)
                 #   ⚠️ 9-91: **設計モードでは、B が要求する高さも dz_s と同じく 0 とみなす。**
                 #   par（肩の高さを決めるリンク）も設計変数なので、frozen 前提の
                 #   `target[2] - shoulder_z`（実際の高さの差）をそのまま渡すと、
@@ -791,10 +811,18 @@ def layer1(geo, task, target, length_frozen=True, spread_y=0.0, offset_half=OFFS
                         return planar_chain_reach(_p, perp_rng, d_b, box_b[1] - _sh,
                                                   d_hi=box_b[0], dz_hi=box_b[2] - _sh)
                     return planar_chain_reach(_p, perp_rng, d_b, float(target[2]) - _sh)
+
+                def _zono_b(_p):
+                    # 設計モードの B。押しは長方形（高さは dz_b を中心に面の高さ ±半辺）、それ以外は点
+                    if box_b is not None:
+                        _hz = (box_b[2] - box_b[1]) / 2.0
+                        return zonotope_chain_reach(_p, perp_rng, d_b, dz_b - _hz, offset_half,
+                                                    d_hi=box_b[0], dz_hi=dz_b + _hz)
+                    return zonotope_chain_reach(_p, perp_rng, d_b, dz_b, offset_half)
                 ok_b, reach_b, dmin_b, slack_b = (
                     _chain_b(list(perp), shoulder_z)
                     if length_frozen else
-                    zonotope_chain_reach(list(perp), perp_rng, d_b, dz_b, offset_half))
+                    _zono_b(list(perp)))
                 # ⭐ Bug 118 の残り（zxxz）: ねじれのリンクを前のリンクへ足した延長が厳密でないとき
                 #   （向きが前のリンクと違う、または設計モードで 2 本が別々に曲がりうる）は、
                 #   棄却の側の保証が崩れるので B では棄却しない。
@@ -821,7 +849,7 @@ def layer1(geo, task, target, length_frozen=True, spread_y=0.0, offset_half=OFFS
                         # ⭐ Bug 118: 柱（par）も sc 倍に伸びるので、肩の高さとの差も倍率で変わる（凍結モードだけ）
                         _ok, _r, _, _ = (_chain_b(_p, float(base[2]) + sc * sum(par))
                                          if length_frozen else
-                                         zonotope_chain_reach(_p, perp_rng, d_b, dz_b, offset_half))
+                                         _zono_b(_p))
                         return bool(_ok and _r)
                     _lo, _hi = 1.0, 4.0
                     if _reaches(_hi):
@@ -2011,6 +2039,20 @@ def self_check():
     assert _j_box[0] is None and any('目標の高さ' in r for r in _j_box[2]), ('⛔ 倍率では直らない棄却を名指ししない', _j_box)
     print('✅ 倍率の助言の組み合わせ（joint_scale）: rrbot_arm2 のホッケーは 1.0 倍から 1.21 倍・2.5 倍からは無し、'
           'rrbot_arm_box の到達は目標の高さが残って無し')
+
+    # ⑩ ⭐ 2026-11-30（Bug 118 の残り（設計モードの押しの B））: 設計モードの B も、押しで触れうる長方形のどこにも届かないときだけ棄却する。
+    #   2 本 0.5 m・肘 ±90° の腕は内側に半径 0.707 m の穴を持つ。リンクが動かない箱（軸6 の bone_len で動かないリンク）では、
+    #   最も手前の 0.65 m は届かない（旧はこの 1 点で棄却）が、0.65〜0.85 m の長方形には届く。動かない箱の答えは凍結モードと一致する
+    _fx, _L10, _R10 = ('bone_len', 0.1, 0.2, []), [0.5, 0.5], [(-90.0, 90.0), (-90.0, 90.0)]
+    _pt = zonotope_chain_reach(_L10, _R10, 0.65, 0.0, _fx)
+    assert _pt[0] and not _pt[1], ('⛔ この検査の前提（最も手前の 1 点には届かない）が崩れた', _pt)
+    for _args, _want in (((0.65, -0.05, 0.85, 0.05), True), ((0.30, -0.05, 0.45, 0.05), False), ((1.2, -0.05, 1.3, 0.05), False)):
+        _z = zonotope_chain_reach(_L10, _R10, _args[0], _args[1], _fx, d_hi=_args[2], dz_hi=_args[3])
+        _q = planar_chain_reach(_L10, _R10, _args[0], _args[1], d_hi=_args[2], dz_hi=_args[3])
+        assert _z[0] and _z[1] == _want and _q[1] == _want and abs(_z[2] - _q[2]) < 1e-6, \
+            (f'⛔ 設計モードの B の長方形 {_args} が {"届く" if _want else "届かない"} にならないか、凍結モードと合わない', _z, _q)
+    print('✅ 設計モードの押しの B（Bug 118 の残り）: 内側の穴のある腕は最も手前の 1 点では棄却、触れうる長方形では通す'
+          '（穴の中だけ・遠すぎは棄却、動かない箱では凍結モードと一致）')
 
     print(f'✅ 静力学の逆運動学（Bug 120）: e2e_a1v_fix4（関節 4 を固定）で姿勢 {_n8} 個・自重を支えられる、'
           'e2e_b1v は姿勢が無く「判定していない」')
