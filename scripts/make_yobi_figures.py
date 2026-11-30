@@ -17,6 +17,8 @@
     closed_loop.png        結果④ 閉ループと、見つかった欠陥 3 つ（修論 4.5.2〜4.5.3・5.2.3）
     schedule.png           今後の予定のガント図（スライド「今後の予定」の表と同じ中身）
     ranking_forms.png      評価の設定（16 枚目）の右: 順位を比べる 5 つの形だけ（crop_arm_forms から基本形と結果①の 3 形を外し、結果②③のくくりを図に描いた。2026-11-30）
+    pair_forms.png         結果③（20 枚目）の左: 根元重と先端重の 2 つの形だけ（字の塊を置き換えた。2026-11-30）
+    ranking_bands.png      結果②（19 枚目）の右: 中腕と長腕の 3 シードの帯（修論 図 4.4 を字を大きくして描き直した。2026-11-30）
     payload_side.png       結果①の 2 枚目（18 枚目）の右: 縦型の腕を横から見た図。第1層の静力学が選んだ姿勢と肩のトルク 163 N·m、先端の荷物 20 kg（2026-11-30）
     advice_short.png / advice_199.png  結果③（19 枚目）の左の 3 段の箱の横に置く、短腕と 1.99 倍の腕を真上から見た図（2026-11-19、ユーザー「全体図を小さく乗せても修正指針をやっている状況が読みにくい」）。
                            実測の姿勢（先端が ★ に最も近づいた瞬間。系譜 9-279 の tripo_pj_short_phys_cg と tripo_pjr199_phys）で、描き方は make_slide_flow.py の top_view をそのまま使う
@@ -370,11 +372,15 @@ def ranking_forms():
     描き方とリンク長の読み方は make_thesis_figures.py の fig_arm_forms と同じ（学習が読んだ XML `*_phys_arm171`）。
     結果②・③ のくくりも図の中に描く（スライドの括弧の図形を置き直さずに済む）。
     """
-    import xml.etree.ElementTree as ET
-    FS = 22
     forms = [('短腕（0.5 倍）', 'short'), ('中腕（1.1 倍）', 'mid'), ('長腕（1.8 倍）', 'long'),
              ('根元重（配分）', 'prox'), ('先端重（配分）', 'dist')]
-    groups = [('結果②', 0, 2), ('結果③', 3, 4)]
+    _draw_forms(forms, [('結果②', 0, 2), ('結果③', 3, 4)], 'ranking_forms.png', gap_after=3)
+
+
+def _draw_forms(forms, groups, name, gap_after=None, figsize=(8.6, 4.6), FS=22, marks=True,
+                X_VAL=1.56, XB=2.22, xlim=(-1.02, 2.62), axis=True):
+    """形を上から並べて描く（ranking_forms・pair_forms 共通）。リンク長は学習が読んだ XML `*_phys_arm171` から。"""
+    import xml.etree.ElementTree as ET
     col = ['#888888'] + LINK_COLORS
 
     def links(n):
@@ -387,9 +393,8 @@ def ranking_forms():
             out.append((float(np.linalg.norm(np.subtract(ft[3:], ft[:3]))), float(g.get('size'))))
         return out
 
-    ys = [-0.3 * i - (0.15 if i >= 3 else 0) for i in range(len(forms))]
-    fig, a = plt.subplots(figsize=(8.6, 4.6))
-    X_VAL = 1.56
+    ys = [-0.3 * i - (0.15 if gap_after is not None and i >= gap_after else 0) for i in range(len(forms))]
+    fig, a = plt.subplots(figsize=figsize)
     for y, (lab, n) in zip(ys, forms):
         a.add_patch(plt.Circle((0, y), 0.1, color=col[0], alpha=0.6))
         x, j = 0.0, 1
@@ -401,25 +406,79 @@ def ranking_forms():
             x += L; j += 1
         a.text(-0.14, y, lab, ha='right', va='center', fontsize=FS)
         a.text(X_VAL, y, f'{x:.3f} m', va='center', fontsize=FS)
-    for xv, lab in ((0.80, '目標 0.80 m'), (0.85, '箱 0.85 m')):
+    for xv, lab in (((0.80, '目標 0.80 m'), (0.85, '箱 0.85 m')) if marks else ()):
         a.axvline(xv, color='k', ls='--' if xv == 0.80 else ':', lw=1.2)
         a.text(xv + (-0.02 if xv == 0.80 else 0.02), 0.22, lab, ha='right' if xv == 0.80 else 'left', va='center', fontsize=FS - 2)
-    XB = 2.22
     for lab, i0, i1 in groups:
         y0, y1 = ys[i0] + 0.11, ys[i1] - 0.11
         a.plot([XB, XB + 0.05, XB + 0.05, XB], [y0, y0, y1, y1], color=MUTED, lw=1.8, clip_on=False)
         a.text(XB + 0.1, (y0 + y1) / 2, lab, va='center', fontsize=FS - 2, color='#555555', fontweight='bold')
-    a.set_xlim(-1.02, 2.62)
-    a.set_ylim(ys[-1] - 0.2, 0.36)
+    a.set_xlim(*xlim)
+    a.set_ylim(ys[-1] - 0.2, 0.36 if marks else 0.16)
     a.set_aspect('equal')
-    a.set_yticks([]); a.set_xticks([0, 0.5, 1.0, 1.5])
-    a.tick_params(labelsize=FS - 2)
-    a.set_xlabel('x [m]（根元の関節から。全関節 0°）', fontsize=FS - 2)
-    for s in ('top', 'right', 'left'):
-        a.spines[s].set_visible(False)
-    a.spines['bottom'].set_bounds(0, 1.5)   # 軸の線は目盛りの範囲だけ（形の名前の下まで引かない）
+    a.set_yticks([])
+    if axis:
+        a.set_xticks([0, 0.5, 1.0, 1.5])
+        a.tick_params(labelsize=FS - 2)
+        a.set_xlabel('x [m]（根元の関節から。全関節 0°）', fontsize=FS - 2)
+        a.spines['bottom'].set_bounds(0, 1.5)   # 軸の線は目盛りの範囲だけ（形の名前の下まで引かない）
+    else:
+        a.set_xticks([])
+        a.spines['bottom'].set_visible(False)
+    for sp in ('top', 'right', 'left'):
+        a.spines[sp].set_visible(False)
     fig.tight_layout()
-    save(fig, 'ranking_forms.png')
+    save(fig, name)
+
+
+def pair_forms():
+    """結果③（20 枚目）の左: 総リーチが同じで長さの配分だけが逆の 2 つの形（2026-11-30、ユーザー「字が多い。一番言いたいことだけ」）。
+
+    字の塊（形の組・総リーチ・第1層は同じ答え）をこの図に置き換えた。描き方は ranking_forms と同じ。
+    """
+    _draw_forms([('根元重', 'prox'), ('先端重', 'dist')], [('第1層は\n同じ答え', 0, 1)], 'pair_forms.png',
+                figsize=(7.2, 2.0), marks=False, X_VAL=0.98, XB=1.50, xlim=(-0.62, 1.95), axis=False)
+
+
+def ranking_bands():
+    """結果②（19 枚目）の右: 中腕と長腕の 3 シードの最良エピソード報酬（2026-11-30、ユーザー「図が小さすぎて全然見えない」）。
+
+    修論 図 4.4（make_thesis_figures.py の fig_matrix_bands）をスライド用に描き直した。値の取り方は同じ（同じ run・running_best の最後）。
+    短腕（結果①で棄却した形、1 シード）は外し、到達と押しを上下に置いて字を大きくした。
+    """
+    import sys
+    sys.path.insert(0, str(ROOT / 'scripts'))
+    import make_thesis_figures as T
+    FS = 20
+    runs = {'到達': [['tripo_pj_mid_phys', 'tripo_pj_mid_phys_s2_ws', 'tripo_pj_mid_phys_s3'],
+                     ['tripo_pj_long_phys', 'tripo_pj_long_phys_s2_ws', 'tripo_pj_long_phys_s3']],
+            '押し': [['tripo_pjp_mid_phys_vp', 'tripo_pjp_mid_phys_s2_ws_vp', 'tripo_pjp_mid_phys_s3_vp'],
+                     ['tripo_pjp_long_phys_vp', 'tripo_pjp_long_phys_s2_ws_vp', 'tripo_pjp_long_phys_s3_vp']]}
+    names, cols = ['中腕', '長腕'], [T.C_MID, T.C_LONG]
+    fig, axs = plt.subplots(2, 1, figsize=(6.4, 4.6))
+    for a, (task, rr) in zip(axs, runs.items()):
+        vv = [[T.running_best(T.curve(r)[1])[-1] for r in rs] for rs in rr]
+        print(f'[ranking_bands] {task}: ' + ' / '.join(f'{n} ' + ' '.join(f'{v:.2f}' for v in x) for n, x in zip(names, vv)))
+        lo, hi = [min(x) for x in vv], [max(x) for x in vv]
+        # 修論 図 4.4 の値（スライドで新しい値を作らない）
+        assert {'到達': ([-1.85, -9.68], [-1.64, -7.71]), '押し': ([8.38, 25.15], [8.63, 40.31])}[task] == \
+            ([round(v, 2) for v in lo], [round(v, 2) for v in hi]), (task, lo, hi)
+        span = max(hi) - min(lo)
+        for i, y in enumerate([1, 0]):
+            a.barh(y, hi[i] - lo[i], left=lo[i], height=0.5, color=cols[i], alpha=0.22, edgecolor=cols[i], lw=1.4)
+            a.scatter(vv[i], [y] * 3, s=80, color=cols[i], edgecolor='white', lw=1.4, zorder=4)
+        a.set_yticks([1, 0]); a.set_yticklabels(names, fontsize=FS)
+        a.set_xlim(min(lo) - 0.12 * span, max(hi) + 0.12 * span)
+        a.set_ylim(-0.6, 1.6)
+        a.text(0.0, 1.02, f'{task}（{"中腕" if task == "到達" else "長腕"}が上）', transform=a.transAxes,
+               fontsize=FS, fontweight='bold', va='bottom')
+        a.tick_params(axis='x', labelsize=FS - 4)
+        for sp in ('top', 'right'):
+            a.spines[sp].set_visible(False)
+    axs[-1].set_xlabel('最良エピソード報酬（右ほど良い）', fontsize=FS - 4)
+    fig.tight_layout(h_pad=1.6, rect=(0, 0, 1, 0.95))
+    fig.text(0.99, 0.995, '点＝各シード、帯＝3 シードの範囲', ha='right', va='top', fontsize=FS - 6, color=MUTED)
+    save(fig, 'ranking_bands.png')
 
 
 def payload_side():
@@ -492,4 +551,6 @@ if __name__ == '__main__':
     schedule()
     advice_panels()
     ranking_forms()
+    pair_forms()
+    ranking_bands()
     payload_side()
