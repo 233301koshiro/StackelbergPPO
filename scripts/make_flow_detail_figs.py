@@ -159,7 +159,10 @@ def page3(S):
     p.copy_vertex(S, 'cap_m5', c_in - 10, cap_y, CW3 + 20, 40, fs=FS3)
     p.edge('d_in', dot, 'in_model', 'img_m5')
     # ③ の中: 第1層 → 同時最適化（タスクが入る）
-    p.copy_vertex(S, 'gate', c_gate + (CW3 - 136) / 2, box_y - 8, 136, BOX_H3 + 16, fs=FS3 - 2)
+    # 第1層は幾何と静力学の 2 つで棄却する（9-368 で静力学が入った）。全体図（SRC）の「（幾何）」は古いので字だけ上書きし、
+    # 2 行目の「幾何・静力学」が菱形の斜辺に触れないよう列幅いっぱいに広げる（11-30 夜、ユーザー「幾何と静力学の2観点で診断していますよというのをアピールしたい」）
+    p.copy_vertex(S, 'gate', c_gate - 10, box_y - 14, CW3 + 20, BOX_H3 + 28,
+                  value=f'第1層<br><font style="font-size:{FS3 - 4}px">幾何・静力学</font>', fs=FS3 - 2)
     p.copy_vertex(S, 'm6', c_m6 + (CW3 - BOX_W3) / 2, box_y, BOX_W3, BOX_H3, fs=FS3)
     p.copy_vertex(S, 'task', c_m6 + (CW3 - 96) / 2, task_y, 96, TASK_H3, fs=FS3)
     p.image(S, 'img_fail1', c_gate + CW3 / 2, img_y, IMG_W3, IMG_H3)
