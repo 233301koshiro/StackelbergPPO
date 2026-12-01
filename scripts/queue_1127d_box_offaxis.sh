@@ -23,6 +23,9 @@
 #   64-1（軸上 y 0）: a 2 形の帯が重なる／b 分かれる（運動学は同点なので、動力学か学習の差。仕組みを調べる）。
 #   64-2（軸外 y 0.3）: a 先端重の帯が根元重より完全に上（運動学の予測と同じ向き）／b 重なる／c 根元重が上（予測と逆）。
 #   予想（判定に使わない）: 64-1 a、64-2 a。
+# ⭐ 12-02 に順を組み直した（ユーザー「おすすめの順で」）: 目標 z 0.8 の確かめ直し（queue_1202_payload_z08.sh）→ 9-362 の seed（queue_1202_nxagv_seeds.sh）→ このキューの残り → ばねの箱。
+#   11-27 夜に起動した版は 12-02 03:44 に PID で止めた（3 本は起動済み。起動し直すと「既にある。飛ばす」で残りの 5 本だけを起動する）。
+#   完走後の自動再生は前の起動の子（PID 1547573）が 8 本を見続けているので、同じ RUNS の再生が動いていれば起動しない。
 set -u
 cd /userdir/StackelbergPPO
 Q=single_run/queue_1127d_box_offaxis.log
@@ -71,14 +74,17 @@ launch(){ local SRC=$1 RUN=$2 DY=$3
 log "=== 11-27 夜 箱を軸の外へ（系譜 9-363、読み 64）HEAD=$(git rev-parse --short HEAD)。8 本。9-361・9-362 のキューの起動が終わるのを待つ"
 git diff HEAD -- khrylib design_opt scripts/choreonoid_train.py > single_run/queue_1127d_box_offaxis.code.diff
 log "コードの未コミットの差分 $(wc -l < single_run/queue_1127d_box_offaxis.code.diff) 行を single_run/queue_1127d_box_offaxis.code.diff に残した（空ならコミット済み）"
-while pgrep -f "^bash scripts/queue_1127_armature_gear.sh" > /dev/null || pgrep -f "^bash scripts/queue_1127e_vertical_payload.sh" > /dev/null || pgrep -f "^bash scripts/queue_1127b_scaled_range.sh" > /dev/null; do sleep 60; done
+while pgrep -f "^bash scripts/queue_1127_armature_gear.sh" > /dev/null || pgrep -f "^bash scripts/queue_1127e_vertical_payload.sh" > /dev/null || pgrep -f "^bash scripts/queue_1127b_scaled_range.sh" > /dev/null || pgrep -f "^bash scripts/queue_1202_payload_z08.sh" > /dev/null || pgrep -f "^bash scripts/queue_1202_nxagv_seeds.sh" > /dev/null; do sleep 60; done
 log "9-361・9-362 のキューは起動を終えた。枠が空くたびに始める"
 if ! pgrep -f "^bash scripts/watch_midrun.sh" > /dev/null; then
   nohup setsid bash scripts/watch_midrun.sh > /dev/null 2>&1 < /dev/null &
   log "学習中の見張り watch_midrun.sh を起動（PID $!）"
 fi
-RUNS="$RUNS" nohup setsid bash scripts/queue_postrun_replay.sh > /dev/null 2>&1 < /dev/null &
-log "完走後の自動再生 queue_postrun_replay.sh を起動（PID $!、8 本）"
+HAVE=""
+for RP in $(pgrep -f "^bash scripts/queue_postrun_replay.sh"); do tr '\0' '\n' < /proc/$RP/environ 2>/dev/null | grep -q "^RUNS=.*tripo_pjdp_dist_phys_bx_y00_s2" && HAVE=$RP; done
+if [ -n "$HAVE" ]; then log "完走後の自動再生は前の起動の PID $HAVE がこの 8 本を見ている。起動しない"
+else RUNS="$RUNS" nohup setsid bash scripts/queue_postrun_replay.sh > /dev/null 2>&1 < /dev/null &
+  log "完走後の自動再生 queue_postrun_replay.sh を起動（PID $!、8 本）"; fi
 for P in $PLAN; do
   IFS=: read -r SRC RUN DY <<< "$P"
   launch "$SRC" "$RUN" "$DY" || break

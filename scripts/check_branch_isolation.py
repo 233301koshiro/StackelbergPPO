@@ -52,10 +52,11 @@ MAIN_OK_ENV = {
 }
 # 同じく run 名で許すもの（cfg を書き戻しの run と共用していて、cfg で許すと広すぎるとき）。増やすときは境界の md の表にも書く
 MAIN_OK_RUNS = {
-    'CNOID_JOINT_LIMIT_TORQUE': ({'e2e_a1v_reach_p10_fl_z06_lt_vp', 'e2e_a1v_reach_p20_fl_z06_lt_vp', 'e2e_a1v_reach_p20_fl_z06_lt_s2_vp'},
+    'CNOID_JOINT_LIMIT_TORQUE': ({'e2e_a1v_reach_p10_fl_z06_lt_vp', 'e2e_a1v_reach_p20_fl_z06_lt_vp', 'e2e_a1v_reach_p20_fl_z06_lt_s2_vp',
+                                  'e2e_a1v_reach_p10_fl_z08_lt_vp', 'e2e_a1v_reach_p20_fl_z08_lt_vp', 'e2e_a1v_reach_p20_fl_z08_lt_s2_vp'},
                                  '縦型の荷物の答え合わせ（系譜 9-370 読み 66、queue_1129_payload20.sh）は、可動域の書き戻しが荷重を受けないよう'
                                  '腕の main の run で可動域をトルクで掛けると 11-29 夜にユーザーが決めた。cfg の _pay10_fixlen は 9-366 の書き戻しの run と'
-                                 '共用なので run 名で許す（12-01）'),
+                                 '共用なので run 名で許す（12-01）。目標 z 0.8 の確かめ直しの 3 本（読み 67、queue_1202_payload_z08.sh）も同じ理由（12-02）'),
 }
 RA_HOOK_WORDS = ('軸6', 'ra15', 'RobotAssembler', 'robot_assembler')
 

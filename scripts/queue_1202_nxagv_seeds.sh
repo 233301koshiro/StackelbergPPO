@@ -14,6 +14,8 @@
 #   書くこと: 62-4 a かつ 62-5 a なら「直した設計空間と駆動の模型でも、3 seed の帯で到達と押しの順位は元と同じ」。b か c が 1 つでもあれば、全面の取り直しをユーザーと決める。
 #   予想（判定に使わない）: 62-4 a、62-5 a。
 #   停止条件: 床・台座・触れる前の ⛔⛔ が出たら、判定の前に再生して見る。
+# ⭐ 12-02 に順を組み直した（ユーザー「おすすめの順で」）: 目標 z 0.8 の静力学の確かめ直し（queue_1202_payload_z08.sh、読み 67）→ このキュー → E1 の残り。
+#   E1 のキューを待っていたのを、queue_1202_payload_z08.sh を待つように変えた（12-01 23:19 に起動した版は 12-02 03:44 に PID で止めた。学習は起動していなかった）。
 set -u
 cd /userdir/StackelbergPPO
 Q=single_run/queue_1202_nxagv_seeds.log
@@ -70,11 +72,11 @@ launch(){ local SRC=$1 RUN=$2
   grep -q '"CNOID_PIPE_WALL": "0.002"' single_run/$RUN/launch_env.json 2>/dev/null && log "✅ $RUN: launch_env.json に CNOID_PIPE_WALL=0.002（再生も同じ質量で走る）" || log "⛔⛔ $RUN: launch_env.json に CNOID_PIPE_WALL が無い"
   return 0; }
 
-log "=== 12-01 9-362 の seed 1・2（読み 62-4・62-5・62-6）HEAD=$(git rev-parse --short HEAD)。8 本。E1 のキューの起動が終わるのを待つ"
+log "=== 12-01 9-362 の seed 1・2（読み 62-4・62-5・62-6）HEAD=$(git rev-parse --short HEAD)。8 本。目標 z 0.8 の確かめ直しのキューの起動が終わるのを待つ（12-02 に順を組み直した）"
 git diff HEAD -- khrylib design_opt scripts/choreonoid_train.py > single_run/queue_1202_nxagv_seeds.code.diff
 log "コードの未コミットの差分 $(wc -l < single_run/queue_1202_nxagv_seeds.code.diff) 行を single_run/queue_1202_nxagv_seeds.code.diff に残した（空ならコミット済み）"
-while pgrep -f "^bash scripts/queue_1127d_box_offaxis.sh" > /dev/null; do sleep 60; done
-log "E1 のキューは起動を終えた。始める"
+while pgrep -f "^bash scripts/queue_1202_payload_z08.sh" > /dev/null; do sleep 60; done
+log "目標 z 0.8 の確かめ直しのキュー（queue_1202_payload_z08.sh）は起動を終えた。始める"
 if ! pgrep -f "^bash scripts/watch_midrun.sh" > /dev/null; then
   nohup setsid bash scripts/watch_midrun.sh > /dev/null 2>&1 < /dev/null &
   log "学習中の見張り watch_midrun.sh を起動（PID $!）"
