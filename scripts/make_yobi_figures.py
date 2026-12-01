@@ -21,7 +21,7 @@
     ranking_bands.png      結果②（19 枚目）の右: 中腕と長腕の 3 シードの帯（修論 図 4.4 を字を大きくして描き直した。2026-11-30）
     freeze_bands.png       前提の枚（結果①の前）の右: 押し・中腕の形も最適化 対 形を凍結の 3 シードの帯（修論 fig_r1r2_dots の (a) を字を大きくして描き直した。2026-11-30）
     task_motion.png        実験の設定（前提の枚の前）: 中腕が学習した到達と押しの動きを上から（再生の軌跡。2026-12-01）
-    payload_side.png       結果①の 2 枚目（18 枚目）の右: 縦型の腕を横から見た図。第1層の静力学が選んだ姿勢と肩のトルク 163 N·m、先端の荷物 20 kg（2026-11-30）
+    payload_side.png       結果①の 2 枚目（19 枚目）の右: 縦型の腕を横から見た図。第1層の静力学が選んだ姿勢と肩のトルク 164 N·m（目標 z 0.8、12-02）、先端の荷物 20 kg（2026-11-30）
     advice_short.png / advice_199.png  結果③（19 枚目）の左の 3 段の箱の横に置く、短腕と 1.99 倍の腕を真上から見た図（2026-11-19、ユーザー「全体図を小さく乗せても修正指針をやっている状況が読みにくい」）。
                            実測の姿勢（先端が ★ に最も近づいた瞬間。系譜 9-279 の tripo_pj_short_phys_cg と tripo_pjr199_phys）で、描き方は make_slide_flow.py の top_view をそのまま使う
 """
@@ -586,18 +586,19 @@ def freeze_bands():
 
 def payload_side():
     """結果①の 2 枚目（荷物 20 kg の棄却）の右に置く、縦型の腕を横から見た図（2026-11-30、ユーザー「並列の関係である Reach には画像があるんだから」）。
-    姿勢は第1層の静力学が実際に選んだもの（`layer1_statics` の exact。目標 (0.8, 0, 0.6) で肩のトルクが最も小さい姿勢）で、
+    姿勢は第1層の静力学が実際に選んだもの（`layer1_statics` の exact。目標 (0.8, 0, 0.8) で肩のトルクが最も小さい姿勢）で、
+    ⭐ 12-02 に目標を z 0.6 → 0.8 にした（学習で確かめ直す条件にそろえる。系譜 9-370 の読み 67、ユーザー「どっちもいいよ」）。
     肩に要るトルクも同じ関数の値。描き方は 17 枚目の advice_short.png（make_slide_flow.top_view）にそろえる。"""
     import sys as _sys
     _sys.path.insert(0, str(ROOT / 'scripts'))
     import make_slide_flow as F
     import diagnose_morphology as D
     ch = D.parse_statics_chain(str(ROOT / D.ASSET_DIR / 'e2e_a1v_phys_arm171.xml'))
-    tgt = np.array([0.8, 0.0, 0.6])
+    tgt = np.array([0.8, 0.0, 0.8])
     _, fatal, info = D.layer1_statics(ch, 'reach', tgt, length_frozen=True, fix_base=True, gear_ub=150.0,
                                       offset_type='xz', payload=20.0)
     ex, pay = info['exact'], info['payload']
-    assert fatal and pay['over'] and abs(pay['tau'] - 163.3) < 0.05, pay     # スライドの 163 N·m と合っているか
+    assert fatal and pay['over'] and abs(pay['tau'] - 163.7) < 0.05, pay     # スライドの 164 N·m と合っているか（z 0.6 では 163.3）
     J = ch['joints']
     pil, links = J[0], J[1:]
     sh = np.array([0.0, float(links[0]['pos'][2])])                          # 肩（x, z）
@@ -613,7 +614,8 @@ def payload_side():
 
     # 右の空き（荷物より右）はスライドで切り抜かれていたので図の側で詰め、字を上げた（2026-11-30 夜、ユーザー「18pのアームの画像の中の字を大きくして」）。
     # 1 インチ＝0.25 m のまま範囲から大きさを決める。右の列の幅（約 3.3M EMU）に貼ると字はスライド上で約 14〜15 pt
-    X0, X1, Z0, Z1 = -0.62, 1.0, -0.06, 0.82
+    # 12-02: 目標を z 0.8 に上げたので上端を 1.00 に広げ、縦横比 1.84（貼る枠）を保つよう左端を広げた
+    X0, X1, Z0, Z1 = -0.95, 1.0, -0.06, 1.00
     fig = plt.figure(figsize=((X1 - X0) * 4, (Z1 - Z0) * 4), dpi=DPI)
     ax = fig.add_axes([0, 0, 1, 1])
     ax.add_patch(FancyBboxPatch((X0 + 0.01, Z0 + 0.01), X1 - X0 - 0.02, Z1 - Z0 - 0.02,
