@@ -39,6 +39,23 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ['USE_CHOREONOID'] = '1'
 
+# ⭐ 系譜 9-236: 学習時の物理の環境変数を run のフォルダから読む（record_arm_trace.py と同じ）。手で渡した値は上書きしない
+# ⛔ Bug 127（12-02）: **khrylib・design_opt を import する前に**入れる。mujoco_env_choreonoid.py は物理の環境変数の多く
+#   （CNOID_TICK_SYNC・CTRL_CLIP・JOINT_MAX_VEL*・PRETICK・CAPSULE_INERTIA_ROT など）を import の時点で読む。
+#   旧版は import の後に入れていたので、実行時に読む 2 つ（CULLING_DEPTH・SELF_COLLISION）しか効かず、
+#   tick の同期も切れて毎回違う動きになった（水平の押しの長腕で箱の移動 −0.70〜−1.90 m、trace は +0.89 m）
+import json as _json
+_le = os.path.join(os.environ.get('VIEWER_RESTORE_DIR', ''), 'launch_env.json')
+if os.path.exists(_le):
+    for _k, _v in _json.load(open(_le)).items():
+        if _k not in os.environ:
+            os.environ[_k] = _v
+        elif os.environ[_k] != _v:
+            print(f'[viewer] ⚠️ {_k}: 学習時 {_v} ／ 再生 {os.environ[_k]}（手で渡した値を使う）', flush=True)
+    print(f'[viewer] ⭐ 学習時の環境で再生: {_json.load(open(_le))}', flush=True)
+else:
+    print('[viewer] ⚠️ launch_env.json が無い（9-236 より前の run）。物理の環境変数は手で渡したものだけ', flush=True)
+
 import numpy as np
 import torch
 import yaml
@@ -73,18 +90,16 @@ class args:
     # 頭の話を早送りで流してから見せる（既定 0）。⛔ 「読み込み直後の話は当てにならない」は誤り（系譜 9-237）。初期状態のくじが毎回同じ順に出るだけ
     warmup       = int(os.environ.get('VIEWER_WARMUP', '0'))
 
-# ⭐ 系譜 9-236: 学習時の物理の環境変数を run のフォルダから読む（record_arm_trace.py と同じ）。手で渡した値は上書きしない
-import json as _json
-_le = os.path.join(args.restore_dir, 'launch_env.json')
-if os.path.exists(_le):
-    for _k, _v in _json.load(open(_le)).items():
-        if _k not in os.environ:
-            os.environ[_k] = _v
-        elif os.environ[_k] != _v:
-            print(f'[viewer] ⚠️ {_k}: 学習時 {_v} ／ 再生 {os.environ[_k]}（手で渡した値を使う）', flush=True)
-    print(f'[viewer] ⭐ 学習時の環境で再生: {_json.load(open(_le))}', flush=True)
+# ⭐ Bug 127（12-02）: 物理の環境変数が効いたかを、env のモジュールが読んだ値で確かめる（読む順番を戻したら ⛔ が出る）
+_env_mod = sys.modules.get('khrylib.rl.envs.common.mujoco_env_choreonoid')
+if _env_mod is not None:
+    _chk = {'CNOID_TICK_SYNC': '_TICK_SYNC', 'CNOID_CTRL_CLIP': '_CTRL_CLIP', 'CNOID_JOINT_MAX_VEL_STRICT': '_JOINT_MAX_VEL_STRICT',
+            'CNOID_JOINT_MAX_VEL_PRETICK': '_JOINT_MAX_VEL_PRETICK', 'CNOID_CAPSULE_INERTIA_ROT': '_CAPSULE_INERTIA_ROT'}
+    _bad = [k for k, a in _chk.items() if bool(os.environ.get(k)) != bool(getattr(_env_mod, a, None))]
+    print(f'[viewer] ⛔⛔ 物理の環境変数がモジュールに届いていない: {_bad}（学習と違う物理で再生する）' if _bad else
+          f'[viewer] ⭐ 物理の環境変数がモジュールに届いた: ' + ', '.join(f'{k}={bool(os.environ.get(k))}' for k in _chk), flush=True)
 else:
-    print('[viewer] ⚠️ launch_env.json が無い（9-236 より前の run）。物理の環境変数は手で渡したものだけ', flush=True)
+    print('[viewer] ⚠️ mujoco_env_choreonoid が読み込まれていない（物理の環境変数を確かめられない）', flush=True)
 
 step_interval = 1.0 / args.fps
 
