@@ -50,6 +50,13 @@ REQUIRED_RA_ENV = {'CNOID_JOINT_LIMIT_TORQUE'}
 MAIN_OK_ENV = {
     'CNOID_JOINT_LIMIT_TORQUE': ({'quad_walk_ra'}, '四脚は軸6 の部品を近似した物理の起動行を main で使う（系譜 9-342、queue_quad_walk*.sh）。main のコードもこの環境変数を読む'),
 }
+# 同じく run 名で許すもの（cfg を書き戻しの run と共用していて、cfg で許すと広すぎるとき）。増やすときは境界の md の表にも書く
+MAIN_OK_RUNS = {
+    'CNOID_JOINT_LIMIT_TORQUE': ({'e2e_a1v_reach_p10_fl_z06_lt_vp', 'e2e_a1v_reach_p20_fl_z06_lt_vp', 'e2e_a1v_reach_p20_fl_z06_lt_s2_vp'},
+                                 '縦型の荷物の答え合わせ（系譜 9-370 読み 66、queue_1129_payload20.sh）は、可動域の書き戻しが荷重を受けないよう'
+                                 '腕の main の run で可動域をトルクで掛けると 11-29 夜にユーザーが決めた。cfg の _pay10_fixlen は 9-366 の書き戻しの run と'
+                                 '共用なので run 名で許す（12-01）'),
+}
 RA_HOOK_WORDS = ('軸6', 'ra15', 'RobotAssembler', 'robot_assembler')
 
 bad, warn = [], []
@@ -89,7 +96,8 @@ def check_run(run, cwd, cfg, le, ra_xml, ra_cfg, ra_keys):
         if k:
             probs.append(f'C: 軸6 でない run {run} の config に軸6 だけのキー {sorted(k)}')
         e = {v for v in set(le or {}) & set(RA_ENV)
-             if cfg.get('cfg') not in MAIN_OK_ENV.get(v, (set(), ''))[0]}
+             if cfg.get('cfg') not in MAIN_OK_ENV.get(v, (set(), ''))[0]
+             and run not in MAIN_OK_RUNS.get(v, (set(), ''))[0]}
         if e:
             probs.append(f'C: 軸6 でない run {run} の launch_env に軸6 だけの環境変数 {sorted(e)}')
     return is_ra, probs
@@ -101,6 +109,7 @@ def reproduce():
     ra = {'xml_name': 'e2e_a1v_ra15', 'cfg': 'pusher_ra15'}
     mn = {'xml_name': 'e2e_b1_phys_arm171', 'cfg': 'pusher_gearonly_real'}
     qd = {'xml_name': 'quad_walk_ra235_rab2', 'cfg': 'quad_walk_ra'}
+    p10 = {'xml_name': 'e2e_a1v_phys_arm171', 'cfg': 'pusher_tripo_v3_reallen_pay10_fixlen'}
     cases = [
         ('軸6 の run を main で起動した', ('r', MAIN_DIR, ra, {'CNOID_JOINT_LIMIT_TORQUE': '1'})),
         ('軸6 の run の可動域トルクが無い', ('r', RA_DIR, ra, {'CNOID_SELF_COLLISION': '1'})),
@@ -108,6 +117,8 @@ def reproduce():
         ('main の run に軸6 の cfg キー', ('m', MAIN_DIR, {**mn, 'robot': {'capsule_lateral': True}}, {})),
         ('main の run に軸6 の環境変数', ('m', MAIN_DIR, mn, {'CNOID_JOINT_LIMIT_TORQUE': '1'})),
         ('四脚の run に許していない軸6 の環境変数', ('m', MAIN_DIR, qd, {'CNOID_JOINT_LIMIT_TORQUE': '1', 'CNOID_ACT_DELAY': '1'})),
+        ('run 名で許した 9-370 と同じ cfg の別の run に軸6 の環境変数', ('e2e_a1v_reach_vprox_p10_fl_vp', MAIN_DIR, p10, {'CNOID_JOINT_LIMIT_TORQUE': '1'})),
+        ('run 名で許した 9-370 の run に許していない軸6 の環境変数', ('e2e_a1v_reach_p20_fl_z06_lt_vp', MAIN_DIR, p10, {'CNOID_JOINT_LIMIT_TORQUE': '1', 'CNOID_ACT_DELAY': '1'})),
     ]
     ok = True
     for name, (run, cwd, cfg, le) in cases:
@@ -116,7 +127,8 @@ def reproduce():
         ok &= bool(p)
     for name, (run, cwd, cfg, le) in [('正しい軸6 の run', ('r', RA_DIR, ra, {'CNOID_JOINT_LIMIT_TORQUE': '1'})),
                                       ('正しい main の run', ('m', MAIN_DIR, mn, {'CNOID_SELF_COLLISION': '1'})),
-                                      ('正しい四脚の run', ('m', MAIN_DIR, qd, {'CNOID_JOINT_LIMIT_TORQUE': '1'}))]:
+                                      ('正しい四脚の run', ('m', MAIN_DIR, qd, {'CNOID_JOINT_LIMIT_TORQUE': '1'})),
+                                      ('正しい 9-370 の run', ('e2e_a1v_reach_p10_fl_z06_lt_vp', MAIN_DIR, p10, {'CNOID_JOINT_LIMIT_TORQUE': '1'}))]:
         _, p = check_run(run, cwd, cfg, le, X, C, K)
         print(f'  {"✅ 通る" if not p else "⛔ 誤検出"}: {name}  {p[:1]}')
         ok &= not p
@@ -177,7 +189,7 @@ def main():
     # ---- B・C. run ---------------------------------------------------------
     print('\n【B・C】run の境界（single_run/*/.hydra）')
     n_ra = n_main = 0
-    allowed = {}
+    allowed, allowed_runs = {}, {}
     for h in sorted(glob.glob('single_run/*/.hydra/hydra.yaml')):
         run = h.split('/')[1]
         try:
@@ -195,9 +207,14 @@ def main():
         for v, (cfgs, _) in MAIN_OK_ENV.items():
             if not is_ra and v in (le or {}) and cfg.get('cfg') in cfgs:
                 allowed.setdefault(v, []).append(run)
+        for v, (names, _) in MAIN_OK_RUNS.items():
+            if not is_ra and v in (le or {}) and run in names:
+                allowed_runs.setdefault(v, []).append(run)
     print(f'  軸6 の run {n_ra} 本（worktree で起動・launch_env に {sorted(REQUIRED_RA_ENV)}）・それ以外 {n_main} 本（main で起動・軸6 のキーと環境変数なし）')
     for v, runs in allowed.items():
         print(f'  ℹ️ 許した例外 {v}: main の run {len(runs)} 本（cfg {sorted(MAIN_OK_ENV[v][0])}。{MAIN_OK_ENV[v][1]}）{runs}')
+    for v, runs in allowed_runs.items():
+        print(f'  ℹ️ 許した例外 {v}: main の run {len(runs)} 本（run 名で。{MAIN_OK_RUNS[v][1]}）{runs}')
 
     # ---- D. 共用コードの取り込み ---------------------------------------------
     print('\n【D】ブランチが main の共用コードを取り込んでいるか')
