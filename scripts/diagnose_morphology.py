@@ -245,6 +245,8 @@ ZONO_GRID_BUDGET = 4000
 #   厳密に届く形でも lsq_linear の数値誤差（実測 1.7e-9 m まで）だけで棄却していた。1 µm は物理的に無視できる
 REACH_TOL = 1e-6
 ZONO_GRID_STEPS_MAX = 61  # 単関節などで無意味に細かくしない上限（frozen 版の既定と揃える）
+# ⭐ 2026-12-01（Bug 126）: `chain3d_reach` の格子点の数の目安（3 関節なら 61 刻み、4 関節なら 31 刻み。粗くした分は余地に積む）
+CHAIN3D_GRID_BUDGET = 1_000_000
 
 
 def max_reach_after_design(lengths, offset_half=OFFSET_HALF):
@@ -546,6 +548,82 @@ def zonotope_chain_reach(lengths, ranges_deg, d, dz, offset_half, budget=ZONO_GR
     return True, dmin <= slack + REACH_TOL, float(dmin), float(slack)     # Bug 125
 
 
+def _rotmats(axis, angles):
+    """軸 `axis` まわりに `angles`（rad の配列）だけ回す回転行列を並べる (len, 3, 3)（ロドリゲスの式）。"""
+    a = np.asarray(axis, dtype=float)
+    a = a / (np.linalg.norm(a) + 1e-12)
+    K = np.array([[0.0, -a[2], a[1]], [a[2], 0.0, -a[0]], [-a[1], a[0], 0.0]])
+    t = np.asarray(angles, dtype=float)[:, None, None]
+    return np.eye(3)[None] + np.sin(t) * K[None] + (1.0 - np.cos(t)) * (K @ K)[None]
+
+
+def chain3d_reach(lengths, dirs, axes, ranges_deg, d, dz, d_hi=None, dz_hi=None, budget=CHAIN3D_GRID_BUDGET):
+    """B の凍結モードで、振れる鎖が 1 つの平面の鎖にならないときの到達判定（⭐ 2026-12-01、Bug 126）。
+
+    `planar_chain_reach` は振れるリンクが零姿勢で真上を向き、すべて同じ軸のまわりに回ると仮定する。
+    振れる軸が x と y で混ざる配置（軸の枝刈りの z-z-x-y など）や、途中のねじれの関節が後ろの軸を回す配置では、
+    腕が面から出るので、平面の鎖の届く範囲は実際より狭いことがある（＝届く形を棄却しうる）。
+    ここでは肩（柱の上端）を原点に、各リンクの向き `dirs`・関節の軸 `axes`（どちらも自分のボディの系。
+    ボディの姿勢は単位行列＝`parse_arm_xml` と同じ前提）で 3 次元の順運動学を角度の格子で解き、
+    先端の (根元の軸からの水平の距離, 肩からの高さ) を目標の点 (d, dz)（`d_hi`・`dz_hi` なら長方形）と比べる。
+    根元の旋回は自由とみなす（可動域が狭くても届く範囲を広く見る側なので、棄却の確実さは保たれる）。
+
+    ⚠️ 棄却の側だけが確実: 関節 i を δ 回すと先端は高々 δ·ρ_i 動く（ρ_i は関節 i から先のリンク長の和）。
+    (水平の距離, 高さ) への写像は 1-リプシッツなので、格子の半刻みの寄与を足した余地を超えたときだけ棄却する。
+
+    返り値: (判定できたか, 届くか, 最小残距離, 余地) — `planar_chain_reach` と同じ形式。
+    """
+    n = len(lengths)
+    if n == 0 or n > 5:
+        return False, True, 0.0, 0.0
+    rng = [ranges_deg[i] if i < len(ranges_deg) and ranges_deg[i] else (-180.0, 180.0) for i in range(n)]
+    steps = min(ZONO_GRID_STEPS_MAX, max(5, int(budget ** (1.0 / n))))
+    P = np.zeros((1, 3))
+    Rm = np.eye(3)[None]
+    slack = 0.0
+    for i in range(n):
+        lo_i, hi_i = float(rng[i][0]), float(rng[i][1])
+        k = 1 if hi_i - lo_i <= 1e-12 else steps          # 可動域の幅 0 は 1 点で厳密
+        g = np.deg2rad(np.linspace(lo_i, hi_i, k))
+        if k > 1:
+            slack += np.deg2rad(hi_i - lo_i) / (k - 1) / 2.0 * float(sum(lengths[i:]))
+        Rm = np.einsum('mij,sjk->msik', Rm, _rotmats(axes[i], g)).reshape(-1, 3, 3)
+        v = float(lengths[i]) * np.asarray(dirs[i], dtype=float)
+        P = np.repeat(P, k, axis=0) + Rm @ v
+    r = np.hypot(P[:, 0], P[:, 1])
+    z = P[:, 2]
+    if d_hi is None and dz_hi is None:
+        dist = np.hypot(r - d, z - dz)
+    else:
+        _dh = d if d_hi is None else d_hi
+        _zh = dz if dz_hi is None else dz_hi
+        dist = np.hypot(np.maximum(0.0, np.maximum(d - r, r - _dh)),
+                        np.maximum(0.0, np.maximum(dz - z, z - _zh)))
+    dmin = float(dist.min())
+    return True, dmin <= slack + REACH_TOL, dmin, float(slack)
+
+
+def _either_side(fn, ranges):
+    """⭐ 2026-12-01（Bug 126）: 平面の鎖の B を、面の両側で見る。
+
+    根元が旋回できる腕は、根元を 180° 回して反対側へ倒れて届く（鎖の面の中で目標を −d に置くのと同じ）。
+    旧は +d の側だけを見ていたので、可動域が左右非対称（例: 肩 −132〜−17°）の腕で届く目標を棄却しえた。
+    反対側は可動域を左右反転した鎖と同じ（横の箱は左右対称なので設計モードも同じ）。
+    根元の可動域が狭くて回れない腕でも両側を見るのは、届く範囲を広く見る側なので棄却の確実さは保たれる。
+    可動域がすべて左右対称なら反対側は同じ値なので 1 回で済ませる（出力は旧と同じ）。
+    返り値: `fn(ranges)` と同じ形式。届く側があればその側、無ければ余地を引いた残りが小さい側。"""
+    r1 = fn(ranges)
+    sym = all((not rg) or abs(float(rg[0]) + float(rg[1])) < 1e-9 for rg in ranges)
+    if sym:
+        return r1
+    r2 = fn([_mirror_rng(rg) for rg in ranges])
+    if not (r1[0] and r2[0]):
+        return (False, True, 0.0, 0.0)
+    if r1[1] or r2[1]:
+        return r1 if r1[1] else r2
+    return r1 if (r1[2] - r1[3]) <= (r2[2] - r2[3]) else r2
+
+
 def _has_walls(xml_name):
     """XML に壁の body があるか（ホッケーかどうかの判別に使う）。"""
     if not xml_name:
@@ -804,6 +882,27 @@ def layer1(geo, task, target, length_frozen=True, spread_y=0.0, offset_half=OFFS
         par, perp, perp_rng, perp_parts, twist_exact = split_pillar(
             lengths, geo['dirs'], axes, geo.get('ranges'))
         twist_merged = any(len(p) > 1 for p in perp_parts)
+        # ⭐ 2026-12-01（Bug 126）: B の平面の鎖が厳密か。振れる関節（ねじれでない関節）の軸がすべて同じ向き（逆向き可）で、
+        #   零姿勢のリンクが真上を向くときだけ、鎖は 1 つの鉛直面の中で動く。逆向きの軸の関節は角の向きが逆なので
+        #   可動域を左右反転して渡す（`perp_rng_b`）。厳密でない（x と y が混ざる・真上を向かない・途中のねじれの関節が
+        #   後ろの軸を回す）ときは、凍結モードは 3 次元の `chain3d_reach`、設計モードは B で棄却しない。
+        #   旧は軸の向きを見ずに平面の鎖として解き、腕が面から出て届く形を棄却しえた（assets の XML には該当なし、
+        #   軸の枝刈りの配置には z-z-x-y などがある）
+        _post = list(zip(lengths[len(par):], list(geo['dirs'])[len(par):], list(axes)[len(par):],
+                         (list(geo.get('ranges') or []) + [None] * len(lengths))[len(par):len(lengths)]))
+        _swing = []
+        for _l, _dv, _ax, _rg in _post:
+            _a = np.asarray(_ax, dtype=float)
+            _a = _a / (np.linalg.norm(_a) + 1e-12)
+            if abs(float(np.dot(_dv, _a))) <= 0.99:
+                _swing.append((_a, np.asarray(_dv, dtype=float)))
+        _ez = np.array([0.0, 0.0, 1.0])
+        perp_planar = bool(_swing) and all(abs(abs(float(_a @ _swing[0][0])) - 1.0) < 1e-6 and float(_dv @ _ez) > 0.99
+                                           for _a, _dv in _swing)
+        perp_rng_b = ([_r if float(_a @ _swing[0][0]) > 0 else _mirror_rng(_r) for _r, (_a, _dv) in zip(perp_rng, _swing)]
+                      if perp_planar else list(perp_rng))
+        # 凍結モードで 3 次元で解くのは、平面の鎖が厳密でないとき（ねじれの延長が厳密でないときも含む）
+        use_3d = length_frozen and (not perp_planar or (twist_merged and not twist_exact))
         if par and perp:
             # ⚠️ **設計モードでは「寄与するリンクだけ」を伸ばす**（2026-09-11 修正、9-73）。
             #   旧実装は r_max に全リンクを伸ばした値を入れた直後、ここで**伸ばしていない**
@@ -934,15 +1033,24 @@ def layer1(geo, task, target, length_frozen=True, spread_y=0.0, offset_half=OFFS
                 #   (dx,dz) オフセットも独立に動けるため、固定した関節角ごとに
                 #   到達可能点の集合が**ゾノトープ**になる（`zonotope_chain_reach`、9-91）。
                 #   どちらも「棄却の側だけが確実」になるよう作ってある。
-                def _chain_b(_p, _sh):
-                    # 凍結モードの B。_sh は肩の高さ。押しは長方形、それ以外は点
-                    if box_b is not None:
-                        return planar_chain_reach(_p, perp_rng, d_b, box_b[1] - _sh,
-                                                  d_hi=box_b[0], dz_hi=box_b[2] - _sh)
-                    return planar_chain_reach(_p, perp_rng, d_b, float(target[2]) - _sh)
+                def _chain_b(sc, _sh):
+                    # 凍結モードの B。sc は腕全体の倍率、_sh は肩の高さ。押しは長方形、それ以外は点
+                    _zl, _zh = (box_b[1], box_b[2]) if box_b is not None else (float(target[2]), None)
+                    _dh = box_b[0] if box_b is not None else None
+                    if use_3d:
+                        # Bug 126: 振れる鎖が平面にならないときは、柱より先の全リンク（ねじれも含む）を 3 次元で解く
+                        return chain3d_reach([l * sc for l, _, _, _ in _post], [p[1] for p in _post],
+                                             [p[2] for p in _post], [p[3] for p in _post],
+                                             d_b, _zl - _sh, d_hi=_dh, dz_hi=None if _zh is None else _zh - _sh)
+                    _p = [l * sc for l in perp]
+                    # Bug 126: 面の両側（根元を回して反対側へ倒れる姿勢）も見る
+                    return _either_side(lambda _rg: planar_chain_reach(
+                        _p, _rg, d_b, _zl - _sh, d_hi=_dh, dz_hi=None if _zh is None else _zh - _sh), perp_rng_b)
 
                 def _zono_b(_p, sc=1.0):
                     # 設計モードの B。高さの差は肩の高さの範囲の全体。押しは長方形（面の高さの下端〜上端）、それ以外は高さの区間
+                    if not perp_planar:
+                        return False, True, 0.0, 0.0      # Bug 126: 平面の鎖にならない腕は設計モードの B で判定しない（下で警告）
                     _sl, _sh = _sh_range(sc)
                     _zl, _zh = (box_b[1], box_b[2]) if box_b is not None else (float(target[2]),) * 2
                     # Bug 124: 柱の横のずれ s で、要る水平の距離は [d − s, d + s]（s = 0 なら従来どおり）
@@ -950,16 +1058,22 @@ def layer1(geo, task, target, length_frozen=True, spread_y=0.0, offset_half=OFFS
                     _dhi = box_b[0] if box_b is not None else None
                     if _ls > 0:
                         _dhi = (d_b if _dhi is None else _dhi) + _ls
-                    return zonotope_chain_reach(_p, perp_rng, d_b - _ls, _zl - _sh, offset_half,
-                                                d_hi=_dhi, dz_hi=_zh - _sl)
+                    return _either_side(lambda _rg: zonotope_chain_reach(_p, _rg, d_b - _ls, _zl - _sh, offset_half,
+                                                                         d_hi=_dhi, dz_hi=_zh - _sl), perp_rng_b)
                 ok_b, reach_b, dmin_b, slack_b = (
-                    _chain_b(list(perp), shoulder_z)
+                    _chain_b(1.0, shoulder_z)
                     if length_frozen else
                     _zono_b(list(perp)))
+                if not length_frozen and not perp_planar:
+                    findings.append(('warn',
+                        '振れる関節の軸が 1 つの向きにそろっていない（x と y が混ざる、または零姿勢のリンクが真上を向かない）ので、'
+                        '腕は 1 つの面の中で動きません。設計モードの可動域の判定（B）は平面の鎖の模型しか持たないので棄却しません'
+                        '（凍結モードは 3 次元で解きます。Bug 126）'))
                 # ⭐ Bug 118 の残り（zxxz）: ねじれのリンクを前のリンクへ足した延長が厳密でないとき
                 #   （向きが前のリンクと違う、または設計モードで 2 本が別々に曲がりうる）は、
                 #   棄却の側の保証が崩れるので B では棄却しない。
-                if ok_b and twist_merged and (not twist_exact or not length_frozen):
+                # Bug 126: 凍結モードで延長が厳密でないときは上の `chain3d_reach` で厳密に解いたので、ここは設計モードだけ
+                if ok_b and twist_merged and not use_3d and (not twist_exact or not length_frozen):
                     findings.append(('warn',
                         '先のねじれの関節のリンクを前のリンクの延長として扱いましたが、'
                         + ('向きが前のリンクと違うか、途中のねじれの関節が後ろの関節の軸を回して腕が面から出るので'
@@ -980,7 +1094,7 @@ def layer1(geo, task, target, length_frozen=True, spread_y=0.0, offset_half=OFFS
                     def _reaches(sc):
                         _p = [l * sc for l in perp]
                         # ⭐ Bug 118: 柱（par）も sc 倍に伸びるので、肩の高さとの差も倍率で変わる（設計モードは柱の箱ごと）
-                        _ok, _r, _, _ = (_chain_b(_p, float(base[2]) + sc * sum(par))
+                        _ok, _r, _, _ = (_chain_b(sc, float(base[2]) + sc * sum(par))
                                          if length_frozen else
                                          _zono_b(_p, sc))
                         return bool(_ok and _r)
@@ -2273,6 +2387,40 @@ def self_check():
     assert _z13[0] and _z13[1] and _z13[3] == 0.0, ('⛔ 余地 0 の鎖で厳密に届く点を棄却している（Bug 125）', _z13)
     print('✅ fix_base の肩の高さ・余地 0（Bug 125）: fix_base では肩 1 点で届かない高い目標を棄却（旧は通した）・柱が動けば通す、'
           f'柱 2 本は fix_base で 2 本目の横 0.060 m だけ、余地 0 の鎖は残り {_z13[2]:.1e} m で通す')
+
+    # ⑭ ⭐ 2026-12-01（Bug 126）: B の平面の鎖の仮定。e2e_a1v の軸と可動域を差し替え、順運動学で作った「届く」目標を旧は棄却していた。
+    #   ① 面の反対側: 鎖の可動域が負の側だけ（後ろへ倒れる）でも、根元を 180° 回せば前の目標に届く
+    #   ② 逆向きの軸（y, −y, y）: 肩 90°・肘 90° で上腕が水平・前腕が真上に戻る。同じ向きの軸なら本当に届かないので棄却のまま
+    #   ③ x と y が混ざる（z-x-y-y）: 肩を x まわりに 90° 倒し、肘を y まわりに 90° 曲げると、先端は肩の高さのまま面の外へ出る
+    #   ④ 棄却する力: z-x-y-y（±90°）は目標 (0.8, 0, 0.15) に 3 次元で 0.0895 m 届かない（最適化で確かめた）。旧の平面の鎖は通していた
+    #   ⑤ 設計モードで x と y が混ざる腕は B で棄却せず、警告を出す
+    def _fk14(g, qd):
+        _Rk, _pk = np.eye(3), np.asarray(g['base_pos'], dtype=float).copy()
+        for _l, _dv, _ax, _q in zip(g['lengths'], g['dirs'], g['axes'], np.deg2rad(qd)):
+            _Rk = _Rk @ _rotmats(_ax, [_q])[0]
+            _pk = _pk + _Rk @ (_l * np.asarray(_dv, dtype=float))
+        return _pk
+    _sv = list(ADVICE)
+    _Y, _Ym, _X, _Z = (0, 1, 0), (0, -1, 0), (1, 0, 0), (0, 0, 1)
+    for _nm14, _ax14, _rg14, _q14, _want14 in (
+            ('面の反対側', [_Z, _Y, _Y, _Y], [(-180, 180), (-90, -10), (-90, 0), (-90, 0)], [180, -45, -30, -20], False),
+            ('逆向きの軸', [_Z, _Y, _Ym, _Y], [(-180, 180), (89, 91), (89, 91), (-1, 1)], [0, 90, 90, 0], False),
+            ('同じ向きの軸（本当に届かない）', [_Z, _Y, _Y, _Y], [(-180, 180), (89, 91), (89, 91), (-1, 1)], [0, 90, 90, 0], True),
+            ('x と y が混ざる', [_Z, _X, _Y, _Y], [(-180, 180), (89, 91), (-90, 90), (-1, 1)], [30, 90, 90, 0], False)):
+        # 「本当に届かない」は ② の目標（逆向きの軸で作った点）を同じ向きの軸の腕に当てる
+        _g14 = dict(_a1, axes=_ax14, ranges=_rg14)
+        _t14 = _fk14(dict(_a1, axes=[_Z, _Y, _Ym, _Y]) if _want14 else _g14, _q14)
+        _F14, _f14 = layer1(_g14, 'reach', _t14, True)
+        assert bool(_f14) == _want14, (f'⛔ B の平面の鎖（Bug 126）: {_nm14} で {"棄却" if _want14 else "通過"} にならない',
+                                       _t14, [m for k, m in _F14 if k == 'fatal'])
+    _F14, _f14 = layer1(dict(_a1, axes=[_Z, _X, _Y, _Y]), 'reach', np.array([0.8, 0.0, 0.15]), True)
+    assert _f14 and any('関節の可動域では目標に届きません' in m for k, m in _F14 if k == 'fatal'), \
+        ('⛔ z-x-y-y（±90°）の届かない目標を B で棄却していない（Bug 126）', [m for k, m in _F14 if k == 'fatal'])
+    _F14, _f14 = layer1(dict(_a1, axes=[_Z, _X, _Y, _Y]), 'reach', np.array([0.8, 0.0, 0.15]), False, offset_half=_rf)
+    assert any('振れる関節の軸が 1 つの向きにそろっていない' in m for k, m in _F14), ('⛔ 設計モードの軸の混ざる腕に警告が無い（Bug 126）',)
+    ADVICE[:] = _sv
+    print('✅ B の平面の鎖（Bug 126）: 面の反対側・逆向きの軸・x と y の混ざる腕で届く目標を通す（旧は棄却）、'
+          '同じ向きの軸で届かない目標と z-x-y-y の (0.8, 0, 0.15)（3 次元で 0.0895 m 届かない）は棄却、設計モードの混ざる腕は警告')
 
     print(f'✅ 静力学の逆運動学（Bug 120）: e2e_a1v_fix4（関節 4 を固定）で姿勢 {_n8} 個・自重を支えられる、'
           'e2e_b1v は姿勢が無く「判定していない」')
