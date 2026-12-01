@@ -439,12 +439,13 @@ def ranking_forms():
     # 直結しているかわからない」）。根元重・先端重は付録（pair_forms.png）、短腕は結果①の形。「結果③」の括弧は今の結果③（部品）と食い違っていた。
     # 目標と箱の線は残す（長腕が目標を大きく越える＝到達で長すぎると不利、が見える）
     # 12-01: 基本形を上に足した（ユーザー、19 枚目のメモ「短腕を消して代わりに基本形をのせる」）。中腕・長腕が基本形の何倍かが見える
-    forms = [('基本形', 'base'), ('中腕', 'mid'), ('長腕', 'long')]
-    _draw_forms(forms, [], 'ranking_forms.png', figsize=(8.0, 3.6), FS=26, X_VAL=1.56, xlim=(-0.82, 2.2))
+    # 12-02: 基本形は比べる形ではなく倍率の基準なので、灰色で薄くし名前に「（基準）」を付けた（ユーザー「ぜんぶ」。見出し「比べる 2 つの形」と 3 本の図の食い違い）
+    forms = [('基本形（基準）', 'base'), ('中腕', 'mid'), ('長腕', 'long')]
+    _draw_forms(forms, [], 'ranking_forms.png', figsize=(8.0, 3.6), FS=26, X_VAL=1.56, xlim=(-1.3, 2.2), muted={'base'})
 
 
 def _draw_forms(forms, groups, name, gap_after=None, figsize=(8.6, 4.6), FS=22, marks=True,
-                X_VAL=1.56, XB=2.22, xlim=(-1.02, 2.62), axis=True):
+                X_VAL=1.56, XB=2.22, xlim=(-1.02, 2.62), axis=True, muted=()):
     """形を上から並べて描く（ranking_forms・pair_forms 共通）。リンク長は学習が読んだ XML `*_phys_arm171` から。"""
     import xml.etree.ElementTree as ET
     col = ['#888888'] + LINK_COLORS
@@ -465,16 +466,19 @@ def _draw_forms(forms, groups, name, gap_after=None, figsize=(8.6, 4.6), FS=22, 
     ys = [-0.3 * i - (0.15 if gap_after is not None and i >= gap_after else 0) for i in range(len(forms))]
     fig, a = plt.subplots(figsize=figsize)
     for y, (lab, n) in zip(ys, forms):
-        a.add_patch(plt.Circle((0, y), 0.1, color=col[0], alpha=0.6))
+        mu = n in muted                                                       # 基準として薄く描く形
+        a.add_patch(plt.Circle((0, y), 0.1, color=col[0], alpha=0.25 if mu else 0.6))
         x, j = 0.0, 1
         for L, r in links(n):
-            a.add_patch(Rectangle((x, y - r), L, 2 * r, color=col[j], alpha=0.8, lw=0))
+            c = '#c8c8c8' if mu else col[j]
+            a.add_patch(Rectangle((x, y - r), L, 2 * r, color=c, alpha=0.8, lw=0))
             for q in (x, x + L):
-                a.add_patch(plt.Circle((q, y), r, color=col[j], alpha=0.8, lw=0))
-            a.plot(x, y, 'k.', ms=5)
+                a.add_patch(plt.Circle((q, y), r, color=c, alpha=0.8, lw=0))
+            a.plot(x, y, '.', color='#9a9a9a' if mu else 'k', ms=5)
             x += L; j += 1
-        a.text(-0.14, y, lab, ha='right', va='center', fontsize=FS)
-        a.text(X_VAL, y, f'{x:.3f} m', va='center', fontsize=FS)
+        tc = '#8a8a8a' if mu else 'k'
+        a.text(-0.14, y, lab, ha='right', va='center', fontsize=FS, color=tc)
+        a.text(X_VAL, y, f'{x:.3f} m', va='center', fontsize=FS, color=tc)
     for xv, lab in (((0.80, '目標 0.80 m'), (0.85, '箱 0.85 m')) if marks else ()):
         a.axvline(xv, color='k', ls='--' if xv == 0.80 else ':', lw=1.2)
         a.text(xv + (-0.02 if xv == 0.80 else 0.02), 0.22, lab, ha='right' if xv == 0.80 else 'left', va='center', fontsize=FS - 2)
