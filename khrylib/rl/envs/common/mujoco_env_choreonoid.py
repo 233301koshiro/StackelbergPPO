@@ -720,6 +720,19 @@ def mujoco_xml_to_body(xml_str: str):
                             '          appearance:', '            material:',
                             f'              diffuseColor: {_diff}',
                             f'              emissiveColor: {_emis}']
+                    # ⭐ 2026-12-01: CNOID_TARGET_MARK_POLE=<半径 m> で、印の中心から床（z = 0）まで鉛直の細い柱を立てる
+                    #   （見た目だけ。印を腕より上に浮かせたとき、目標の水平位置を床まで示す。ユーザー「球の中心から真下に細い柱」）。
+                    #   Choreonoid の Cylinder は軸が y なので x 軸まわりに 90° 回して鉛直にする。未設定なら出さない
+                    _pole = os.environ.get('CNOID_TARGET_MARK_POLE')
+                    if _pole and tz > 0:
+                        out += ['      -', '        type: Visual',
+                                f'        translation: [ {tx - rx:.6g}, {ty - ry:.6g}, {tz / 2 - rz:.6g} ]',
+                                '        rotation: [ 1, 0, 0, 90 ]',
+                                '        shape:',
+                                f'          geometry: {{ type: Cylinder, radius: {float(_pole):.5g}, height: {tz:.6g} }}',
+                                '          appearance:', '            material:',
+                                f'              diffuseColor: {_diff}',
+                                f'              emissiveColor: {_emis}']
         return '\n'.join(out) + '\n'
 
     # Process each top-level worldbody child as its own independent .body file.
