@@ -738,8 +738,12 @@ def split_pillar(lengths, dirs, axes, ranges):
 
 
 def layer1(geo, task, target, length_frozen=True, spread_y=0.0, offset_half=OFFSET_HALF,
-           tip_ub=TIP_RADIUS_UB, cube_noise=CUBE_POS_NOISE, push_stroke=PUSH_STROKE):
-    """第1層: 幾何だけで即答できる不適合。(所見リスト, 致命的か) を返す。"""
+           tip_ub=TIP_RADIUS_UB, cube_noise=CUBE_POS_NOISE, push_stroke=PUSH_STROKE, fix_base=False):
+    """第1層: 幾何だけで即答できる不適合。(所見リスト, 致命的か) を返す。
+
+    fix_base: `+fix_base=true`（根元の柱の骨を設計変数から外す。`xml_robot.py` の base_fixed）。
+      設計モードの非平面の腕で、柱の横のずれ（下の `_pillar_lat`）を 0 にするためだけに使う。
+      既定 False は柱が横にずれうるとして見る（棄却の側に甘い＝確実な側）。"""
     findings = []
     fatal = False
     base = geo['base_pos']
@@ -815,9 +819,25 @@ def layer1(geo, task, target, length_frozen=True, spread_y=0.0, offset_half=OFFS
                 shoulder_z = float(base[2]) + sum(par)
                 grow_note = (f'（水平に効くリンクだけを最大まで伸ばした場合。'
                              f'伸ばす前は {sum(perp):.3f} m）')
+
+            def _pillar_lat(sc=1.0):
+                # ⭐ 2026-12-01（Bug 124）: 設計モードの柱の横のずれ。柱の骨の横の成分（'xz' の x）は肩を根元の軸から
+                #   水平にずらす。ずれは柱の関節（根元の軸）と一緒に回り、振れる鎖の面の中に入る（e2e_a1v は柱の軸 z・
+                #   鎖の軸 y・ずれ x）。旧は水平の距離を根元から測ったままで、ずれで届く形を棄却しえた（A・B とも）。
+                #   ずれの大きさは柱の箱の横の幅の和（倍率 sc で伸ばした柱なら sc 倍の箱）。面の外へずれる配置でも、
+                #   要る水平の距離は [d − s, d + s] に入るので、この区間で見れば棄却の側は確実。
+                #   凍結モードと `+fix_base=true`（柱の骨を適用しない）は 0。`bone_len` は横の幅が 0
+                if length_frozen or fix_base:
+                    return 0.0
+                _s = sum(max(abs(link_box(l * sc, offset_half)[0]), abs(link_box(l * sc, offset_half)[1])) for l in par)
+                return _s if _s > 1e-6 else 0.0
+            lat_s = _pillar_lat()
             msg = (f'この腕は非平面です（関節軸が複数種類）。**上の総リーチ {r_max:.3f} m は水平リーチではありません**。\n'
                    f'      根元の関節軸に平行なリンク {sum(par):.3f} m は肩の高さを上げるだけで、'
                    f'水平に伸びるのは残り {l_h:.3f} m です{grow_note}（肩の高さ {shoulder_z:.3f} m）。')
+            if lat_s > 0:
+                msg += (f'\n      柱（根元の関節軸に平行なリンク）の骨の横の成分で、肩は根元から水平に最大 {lat_s:.3f} m ずれえます'
+                        f'（`+fix_base=true` なら 0）。水平到達限界と可動域の判定（B）にはこのずれを足します。')
             if target is not None and len(target) >= 3:
                 if length_frozen:
                     dz_s = abs(float(target[2]) - shoulder_z)
@@ -825,7 +845,7 @@ def layer1(geo, task, target, length_frozen=True, spread_y=0.0, offset_half=OFFS
                     # 設計モードでは par も伸縮でき肩の高さを選べるので、
                     # **上限としては目標と同じ高さに置けると仮定する**（最も有利な側）。
                     dz_s = 0.0
-                lim = float(np.sqrt(max(0.0, l_h ** 2 - dz_s ** 2)))
+                lim = float(np.sqrt(max(0.0, l_h ** 2 - dz_s ** 2))) + lat_s   # Bug 124: 柱の横のずれ（凍結・fix_base は 0）
                 msg += (f'\n      → 目標の高さ {float(target[2]):.3f} m での**水平到達限界は約 {lim:.3f} m**。'
                         f'以降の判定はこの値で行います。')
                 # 総和で判定すると「届く」と誤答する（v3・目標 0.8 m がまさにこれ）。
@@ -911,8 +931,13 @@ def layer1(geo, task, target, length_frozen=True, spread_y=0.0, offset_half=OFFS
                     # 設計モードの B。高さの差は肩の高さの範囲の全体。押しは長方形（面の高さの下端〜上端）、それ以外は高さの区間
                     _sl, _sh = _sh_range(sc)
                     _zl, _zh = (box_b[1], box_b[2]) if box_b is not None else (float(target[2]),) * 2
-                    return zonotope_chain_reach(_p, perp_rng, d_b, _zl - _sh, offset_half,
-                                                d_hi=(box_b[0] if box_b is not None else None), dz_hi=_zh - _sl)
+                    # Bug 124: 柱の横のずれ s で、要る水平の距離は [d − s, d + s]（s = 0 なら従来どおり）
+                    _ls = _pillar_lat(sc)
+                    _dhi = box_b[0] if box_b is not None else None
+                    if _ls > 0:
+                        _dhi = (d_b if _dhi is None else _dhi) + _ls
+                    return zonotope_chain_reach(_p, perp_rng, d_b - _ls, _zl - _sh, offset_half,
+                                                d_hi=_dhi, dz_hi=_zh - _sl)
                 ok_b, reach_b, dmin_b, slack_b = (
                     _chain_b(list(perp), shoulder_z)
                     if length_frozen else
@@ -2194,6 +2219,26 @@ def self_check():
     print('✅ 設計モードの肩の高さ（Bug 118 の残り）: 動かない柱では差 0 で棄却していた目標に実際の差で届く（凍結モードと一致）、'
           '動く柱は肩の高さの区間 0.1〜0.6 m で通す')
 
+    # ⑫ ⭐ 2026-12-01（Bug 124）: 設計モードの柱の横のずれ。e2e_a1v を rel_frac [0.5, 2.93, 0.5]（縦型の cfg）で見る。
+    #   柱 0.2195 m の横の箱 ±0.1098 m で肩が水平にずれる（xml_robot で柱の offset_x を上限にすると肩 body 11 が x へ 0.1098 m 動く。
+    #   `+fix_base=true` では柱を横に動かすパラメータが無い）。旧はずれを数えず、A は 3.003 m・B は鎖の横の箱だけで見ていた。
+    #   A: 水平 3.06 m は旧で棄却（3.003 m まで）、ずれ込み 3.112 m では通す。3.2 m と fix_base では棄却のまま
+    #   B: 鎖の関節を ±0.2° に絞る（ほぼ真上）と、水平に効くのは横の箱だけ（鎖 0.505 m＋柱 0.110 m）。0.55 m は旧で棄却（残り 0.033 m）
+    _a1 = parse_arm_xml(_os.path.join(_os.path.dirname(_src), 'e2e_a1v.xml'))
+    _rf = ('rel_frac', 0.5, 2.93, 0.5)
+    _a1b = dict(_a1, ranges=[_a1['ranges'][0]] + [(-0.2, 0.2)] * 3)
+    _sv = list(ADVICE)
+    for _g12, _t12, _fb12, _want12 in ((_a1, [3.06, 0, 0.15], False, False), (_a1, [3.06, 0, 0.15], True, True),
+                                       (_a1, [3.2, 0, 0.15], False, True),
+                                       (_a1b, [0.55, 0, 1.5], False, False), (_a1b, [0.55, 0, 1.5], True, True),
+                                       (_a1b, [0.70, 0, 1.5], False, True)):
+        _F12, _f12 = layer1(_g12, 'reach', np.array(_t12, dtype=float), False, offset_half=_rf, fix_base=_fb12)
+        assert bool(_f12) == _want12, (f'⛔ 柱の横のずれ（Bug 124）: 目標 {_t12}・fix_base={_fb12} で '
+                                       f'{"棄却" if _want12 else "通過"} にならない', [m for k, m in _F12 if k == 'fatal'])
+    ADVICE[:] = _sv
+    print('✅ 設計モードの柱の横のずれ（Bug 124）: e2e_a1v（rel_frac）で、全長 3.06 m・可動域 0.55 m をずれ ±0.110 m で通す'
+          '（旧と fix_base は棄却）、ずれを足しても遠い 3.2 m・0.70 m は棄却')
+
     print(f'✅ 静力学の逆運動学（Bug 120）: e2e_a1v_fix4（関節 4 を固定）で姿勢 {_n8} 個・自重を支えられる、'
           'e2e_b1v は姿勢が無く「判定していない」')
 
@@ -2372,7 +2417,8 @@ def main():
                        length_frozen, spread_y=args.spread_y, tip_ub=args.tip_ub,
                        offset_half=(OFFSET_HALF if args.offset_half is None else args.offset_half),
                        cube_noise=(CUBE_POS_NOISE if args.cube_noise is None else args.cube_noise),
-                       push_stroke=args.push_stroke)
+                       push_stroke=args.push_stroke,
+                       fix_base=bool(args.fix_base or (run and cfgd.get('fix_base', False))))   # Bug 124
     groups = [('第1層: 設計図だけで分かること（学習不要）', f1)]
     # ⭐ 2026-11-30: 個々の倍率の最大で、第1層の幾何のすべてを同時に通るかを確かめる（`joint_scale` の docstring）。
     #   長さが固定のときだけ（長さも最適化する設定は XML の長さを伸ばしても探索の範囲が変わらない）
