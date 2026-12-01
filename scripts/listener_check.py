@@ -3,6 +3,7 @@
 デッキの JSON（Google Slides コネクタの read_presentation の出力）から、
   ① 聞こえる原稿.md   … 発表で実際に読み上げる文だけ（聞き手役のモデル＝チャット A に渡す）
   ② 耳だけの情報.md   … 原稿で言うのに、その枚の画面の字に無い数値・用語（Claude と著者が見る。A・B には渡さない）
+  ③ 依頼文_A.txt・依頼文_B.txt … セカンドオピニオン.md の F の依頼文を抜き出し、[N] を本編の枚数で埋めたもの（正本は md）
 を書き出す。
 
     python3 scripts/listener_check.py <deck.json> <出力フォルダ> [--drop K] [--seed S] [--time long|short] [--last N]
@@ -28,6 +29,7 @@ import sys
 import unicodedata
 from pathlib import Path
 
+PROMPT_MD = Path(__file__).resolve().parent.parent / 'docs/リポジトリ説明/05_レビューと監査/セカンドオピニオン.md'
 SKIP_HEADS = ('（質疑用', '（補足', '（読まない', '(質疑用', '(補足', '(読まない')
 SEC = re.compile(r'\s*[\(（](\d+)[\)）]\s*$')
 
@@ -107,6 +109,18 @@ def ear_only(sp, screen, seen_before):
     return nums, terms
 
 
+def prompts(last):
+    """セカンドオピニオン.md の F から依頼文 A・B のコードブロックを抜き出す。"""
+    md = PROMPT_MD.read_text(encoding='utf-8')
+    sec = md[md.index('### F.'):]
+    got = {}
+    for key in ('A', 'B'):
+        i = sec.index(f'**依頼文 {key}')
+        body = re.search(r'```\n(.*?)```', sec[i:], re.S).group(1)
+        got[key] = body.replace('[N]', str(last))
+    return got
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('deck'); ap.add_argument('out')
@@ -148,8 +162,10 @@ def main():
     ear.insert(3, f'見込みの合計: {total} 秒（{total / 60:.1f} 分）\n')
     (out / '聞こえる原稿.md').write_text(''.join(heard), encoding='utf-8')
     (out / '耳だけの情報.md').write_text(''.join(ear), encoding='utf-8')
+    for key, body in prompts(last).items():
+        (out / f'依頼文_{key}.txt').write_text(body, encoding='utf-8')
     print(f'本編 {last} 枚・見込み {total} 秒・よそ見 {drop or "なし"}')
-    print('書き出した:', out / '聞こえる原稿.md', out / '耳だけの情報.md')
+    print('書き出した:', *(out / n for n in ('聞こえる原稿.md', '耳だけの情報.md', '依頼文_A.txt', '依頼文_B.txt')))
 
 
 if __name__ == '__main__':
