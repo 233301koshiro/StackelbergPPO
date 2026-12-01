@@ -48,6 +48,9 @@ def main() -> int:
     ap.add_argument('--axes', default='x,y,z', help='試す軸（既定 x,y,z ＝ 助教案の X/Y/XY 相当）')
     ap.add_argument('--target', nargs=3, type=float, default=None)
     ap.add_argument('--length-free', action='store_true')
+    ap.add_argument('--fix-base', action='store_true', dest='fix_base',
+                    help='台座（根元の柱）を設計変数から外す（+fix_base=true）。--length-free のとき、柱の横のずれと肩の高さの範囲を 0・1 点にする'
+                         '（Bug 124・125。付けなければ柱が動くとして見る＝棄却に甘い側）')
     a = ap.parse_args()
 
     import diagnose_morphology as diag
@@ -72,7 +75,7 @@ def main() -> int:
         geo['axes'] = [AXIS_VEC[c] for c in combo]
         try:
             findings, fatal = diag.layer1(geo, a.task, target,
-                                          length_frozen=not a.length_free)
+                                          length_frozen=not a.length_free, fix_base=a.fix_base)
         except Exception as e:
             ng.append((combo, f'判定不能: {type(e).__name__}')); continue
         if fatal:

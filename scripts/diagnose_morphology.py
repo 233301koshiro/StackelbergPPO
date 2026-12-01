@@ -241,6 +241,9 @@ def link_max(l, offset_half):
 # 分解能を落として予算に収める（steps ≈ ZONO_GRID_BUDGET ** (1/n)）。
 # 実測: n=3, steps=15（3375点）で 1.4 秒（lsq_linear を素朴にループで呼んだ場合）。
 ZONO_GRID_BUDGET = 4000
+# ⭐ 2026-12-01（Bug 125）: B の「届く」の許容誤差 [m]。可動域の幅が 0 の関節だけの鎖では格子の余地 slack が 0 になり、
+#   厳密に届く形でも lsq_linear の数値誤差（実測 1.7e-9 m まで）だけで棄却していた。1 µm は物理的に無視できる
+REACH_TOL = 1e-6
 ZONO_GRID_STEPS_MAX = 61  # 単関節などで無意味に細かくしない上限（frozen 版の既定と揃える）
 
 
@@ -356,7 +359,7 @@ def planar_chain_reach(lengths, ranges_deg, d, dz, steps=61, floor_dz=None, d_hi
         #     （格子点が床を僅かに割っても、隙間に床より上の姿勢がありうる）。
         dist = np.where(lo >= floor_dz - slack, dist, np.inf)
     dmin = float(dist.min())
-    return True, dmin <= slack, dmin, slack
+    return True, dmin <= slack + REACH_TOL, dmin, slack     # Bug 125: 余地 0（可動域の幅 0）でも数値誤差で棄却しない
 
 
 def obstacle_free_reach(lengths, radii, ranges_deg, d, dz, box, steps=None, floor_dz=None):
@@ -540,7 +543,7 @@ def zonotope_chain_reach(lengths, ranges_deg, d, dz, offset_half, budget=ZONO_GR
 
     step_rad = max(float(np.deg2rad(r[1] - r[0]) / (steps - 1)) for r in grids_deg)
     slack = R * step_rad * n / 2.0
-    return True, dmin <= slack, float(dmin), float(slack)
+    return True, dmin <= slack + REACH_TOL, float(dmin), float(slack)     # Bug 125
 
 
 def _has_walls(xml_name):
@@ -826,25 +829,38 @@ def layer1(geo, task, target, length_frozen=True, spread_y=0.0, offset_half=OFFS
                 #   鎖の軸 y・ずれ x）。旧は水平の距離を根元から測ったままで、ずれで届く形を棄却しえた（A・B とも）。
                 #   ずれの大きさは柱の箱の横の幅の和（倍率 sc で伸ばした柱なら sc 倍の箱）。面の外へずれる配置でも、
                 #   要る水平の距離は [d − s, d + s] に入るので、この区間で見れば棄却の側は確実。
-                #   凍結モードと `+fix_base=true`（柱の骨を適用しない）は 0。`bone_len` は横の幅が 0
-                if length_frozen or fix_base:
+                #   凍結モードは 0。`+fix_base=true` は根元の柱（親が根のボディ＝par の 1 本目）の骨を適用しないので、
+                #   2 本目より先の柱だけ（assets の柱はどれも 1 本で 0。Bug 125）。`bone_len` は横の幅が 0
+                if length_frozen:
                     return 0.0
-                _s = sum(max(abs(link_box(l * sc, offset_half)[0]), abs(link_box(l * sc, offset_half)[1])) for l in par)
+                _s = sum(max(abs(link_box(l * sc, offset_half)[0]), abs(link_box(l * sc, offset_half)[1]))
+                         for l in (par[1:] if fix_base else par))
                 return _s if _s > 1e-6 else 0.0
+
+            def _sh_range(sc=1.0):
+                # 設計モードで肩が取りうる高さの範囲（Bug 118 の残り（設計モードの肩の高さ））。
+                #   ⭐ 2026-12-01（Bug 125）: `+fix_base=true` では根元の柱（par の 1 本目）の骨を適用しないので、その長さは
+                #   設計図のまま（倍率 sc の探索では sc 倍）。旧は fix_base を見ず、柱が箱の中で伸び縮みするとして範囲で見ていた
+                #   （棄却に甘い側）。xml_robot で確かめると、fix_base では柱の骨を動かすパラメータが無い（Bug 124）
+                if fix_base:
+                    return design_shoulder_range(float(base[2]) + par[0] * sc, [l * sc for l in par[1:]], offset_half)
+                return design_shoulder_range(float(base[2]), [l * sc for l in par], offset_half)
             lat_s = _pillar_lat()
             msg = (f'この腕は非平面です（関節軸が複数種類）。**上の総リーチ {r_max:.3f} m は水平リーチではありません**。\n'
                    f'      根元の関節軸に平行なリンク {sum(par):.3f} m は肩の高さを上げるだけで、'
                    f'水平に伸びるのは残り {l_h:.3f} m です{grow_note}（肩の高さ {shoulder_z:.3f} m）。')
             if lat_s > 0:
                 msg += (f'\n      柱（根元の関節軸に平行なリンク）の骨の横の成分で、肩は根元から水平に最大 {lat_s:.3f} m ずれえます'
-                        f'（`+fix_base=true` なら 0）。水平到達限界と可動域の判定（B）にはこのずれを足します。')
+                        f'（`+fix_base=true` なら根元の柱の分は 0）。水平到達限界と可動域の判定（B）にはこのずれを足します。')
             if target is not None and len(target) >= 3:
                 if length_frozen:
                     dz_s = abs(float(target[2]) - shoulder_z)
                 else:
-                    # 設計モードでは par も伸縮でき肩の高さを選べるので、
-                    # **上限としては目標と同じ高さに置けると仮定する**（最も有利な側）。
-                    dz_s = 0.0
+                    # 設計モードでは par も伸縮でき肩の高さを選べるので、肩の高さの範囲のうち目標に最も近い高さで見る（最も有利な側）。
+                    # ⭐ 2026-12-01（Bug 125）: 旧は「目標と同じ高さに置ける」（差 0）と仮定していた。柱の箱の範囲の外の目標
+                    #   （fix_base で柱が動かないときは 1 点からの差）を、高さの差 0 として甘く見ていた。B は 11-30 から範囲で見ている
+                    _sl0, _sh0 = _sh_range()
+                    dz_s = max(0.0, _sl0 - float(target[2]), float(target[2]) - _sh0)
                 lim = float(np.sqrt(max(0.0, l_h ** 2 - dz_s ** 2))) + lat_s   # Bug 124: 柱の横のずれ（凍結・fix_base は 0）
                 msg += (f'\n      → 目標の高さ {float(target[2]):.3f} m での**水平到達限界は約 {lim:.3f} m**。'
                         f'以降の判定はこの値で行います。')
@@ -913,8 +929,6 @@ def layer1(geo, task, target, length_frozen=True, spread_y=0.0, offset_half=OFFS
                 #   下の dz_b は凍結モードだけが使う。
                 dz_b = (float(target[2]) - shoulder_z) if length_frozen else 0.0
 
-                def _sh_range(sc=1.0):
-                    return design_shoulder_range(float(base[2]), [l * sc for l in par], offset_half)
                 #   B（9-72・9-91）: 可動域込みの到達判定。凍結モードは平面チェーンを
                 #   角度の格子で走査する `planar_chain_reach`。設計モードはリンクの
                 #   (dx,dz) オフセットも独立に動けるため、固定した関節角ごとに
@@ -2238,6 +2252,27 @@ def self_check():
     ADVICE[:] = _sv
     print('✅ 設計モードの柱の横のずれ（Bug 124）: e2e_a1v（rel_frac）で、全長 3.06 m・可動域 0.55 m をずれ ±0.110 m で通す'
           '（旧と fix_base は棄却）、ずれを足しても遠い 3.2 m・0.70 m は棄却')
+
+    # ⑬ ⭐ 2026-12-01（Bug 125）: ① fix_base では根元の柱が設計図のまま＝肩の高さは 1 点。目標 (1.5, 0, 3.0) は肩 (0, 0.2395) から
+    #   3.142 m で、鎖の上限 3.003 m を越える（本当に届かない）。旧は A で高さの差 0・B で柱の範囲（肩 0.13〜0.66 m）として通していた。
+    #   fix_base でなければ柱が伸びて届きうるので通す。② 柱 2 本（合成）で fix_base なら 2 本目の横の幅だけ（0.060 m）がずれに残る。
+    #   ③ 可動域の幅 0 の鎖は余地 0 で、厳密に届く点を数値誤差（1.2e-10 m）で棄却していた
+    _sv = list(ADVICE)
+    _F13, _f13 = layer1(_a1, 'reach', np.array([1.5, 0.0, 3.0]), False, offset_half=_rf, fix_base=True)
+    assert _f13, ('⛔ fix_base の肩の高さ（Bug 125）: 届かない高い目標を通している', [m for k, m in _F13 if k == 'fatal'])
+    _F13, _f13 = layer1(_a1, 'reach', np.array([1.5, 0.0, 3.0]), False, offset_half=_rf, fix_base=False)
+    assert not _f13, ('⛔ fix_base でない設計モードで、柱が伸びれば届く高い目標を棄却している', [m for k, m in _F13 if k == 'fatal'])
+    _g2p = dict(_a1, lengths=[0.1, 0.1195] + _a1['lengths'][1:], axes=[(0, 0, 1), (0, 0, 1)] + _a1['axes'][1:],
+                dirs=[_a1['dirs'][0]] * 2 + _a1['dirs'][1:], ranges=[_a1['ranges'][0]] * 2 + _a1['ranges'][1:], offsets=None)
+    for _fb13, _w13 in ((True, '0.060'), (False, '0.110')):
+        _F13, _ = layer1(_g2p, 'reach', np.array([0.8, 0.0, 0.15]), False, offset_half=_rf, fix_base=_fb13)
+        assert any(f'最大 {_w13} m ずれえます' in m for k, m in _F13), \
+            (f'⛔ 柱 2 本で fix_base={_fb13} のずれが {_w13} m にならない（Bug 125）', [m for k, m in _F13 if 'ずれ' in m])
+    ADVICE[:] = _sv
+    _z13 = zonotope_chain_reach([0.4031, 0.3308, 0.2763], [(0.0, 0.0)] * 3, 0.5, 1.2, _rf)
+    assert _z13[0] and _z13[1] and _z13[3] == 0.0, ('⛔ 余地 0 の鎖で厳密に届く点を棄却している（Bug 125）', _z13)
+    print('✅ fix_base の肩の高さ・余地 0（Bug 125）: fix_base では肩 1 点で届かない高い目標を棄却（旧は通した）・柱が動けば通す、'
+          f'柱 2 本は fix_base で 2 本目の横 0.060 m だけ、余地 0 の鎖は残り {_z13[2]:.1e} m で通す')
 
     print(f'✅ 静力学の逆運動学（Bug 120）: e2e_a1v_fix4（関節 4 を固定）で姿勢 {_n8} 個・自重を支えられる、'
           'e2e_b1v は姿勢が無く「判定していない」')
