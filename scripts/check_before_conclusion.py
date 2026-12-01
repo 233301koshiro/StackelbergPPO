@@ -459,6 +459,7 @@ def ck_base(r):
 #   ⛔ 9-136 は XML だけ diff して「1 変数」とし、起動行の報酬の違いを見落とした。
 #   ⭐ 修論が比べる組をここに書く（名前は seed0。_s2 どうしも同じ組として見る）。
 #   各組: (名前, run の列, 違ってよいキー)。'TASK' は到達 対 押し＝報酬のキーは違って当然なので COMMON だけ比べる。
+NX362 = {'cfg', 'launch_env.CNOID_PIPE_WALL', 'launch_env.CNOID_JOINT_MAX_VEL_GEAR_REF'}   # 9-362 の組で違ってよいもの
 COMPARISONS = [
     # ⭐ 9-246: 実在の物理で全部やり直した *_phys（それ以前の *_scgc は 9-232〜9-245）
     ('押しの柱（4.4.3）', ['tripo_pjp_long_phys', 'tripo_pjp_mid_phys', 'tripo_pjdp_prox_phys', 'tripo_pjdp_dist_phys'], {'xml_name'}),
@@ -500,12 +501,13 @@ COMPARISONS = [
     # ⭐ 9-343（11-06）: 軸6 L-4 の取り直し、制御コスト 0.04 → 0.16（Bug 94。queue_ra15_cc016.sh、ブランチ）
     ('軸6 L-4 取り直し β 対 α・制御コスト 0.16（9-343 ㊾）', ['ra15_pusher_beta_cc016', 'ra15_pusher_alpha_cc016'], {'robot_param_scale'}),
     ('軸6 L-4 β の制御コスト 0.16 対 0.04（9-343）', ['ra15_pusher_beta_cc016', 'ra15_pusher_beta'], {'reward_specs.ctrl_cost_coeff'}),
-    # ⭐ 9-362（11-27）: 実在に近づけた設計空間（cfg *_nx: 後方延長なし・太さを設計長に比例。起動行に CNOID_PIPE_WALL=0.002）と元（queue_1127b_scaled_range.sh）。
-    #   起動行で違うのは cfg だけ（CNOID_PIPE_WALL は launch_env.json の側）
-    ('設計空間の直し 対 元 押し 中腕（9-362）', ['tripo_pjp_mid_phys_vp_nx', 'tripo_pjp_mid_phys_vp'], {'cfg'}),
-    ('設計空間の直し 対 元 押し 長腕（9-362）', ['tripo_pjp_long_phys_vp_nx', 'tripo_pjp_long_phys_vp'], {'cfg'}),
-    ('設計空間の直し 対 元 到達 中腕（9-362）', ['tripo_pj_mid_phys_nx', 'tripo_pj_mid_phys'], {'cfg'}),
-    ('設計空間の直し 対 元 到達 長腕（9-362）', ['tripo_pj_long_phys_nx', 'tripo_pj_long_phys'], {'cfg'}),
+    # ⭐ 9-362（11-27）: 実在に近づけた設計空間（cfg *_nxag: 後方延長なし・太さを設計長に比例・回転子の慣性 ∝ ギア比²）と元（queue_1127b_scaled_range.sh）。
+    #   起動行で違うのは cfg と launch_env の 2 変数（CNOID_PIPE_WALL・CNOID_JOINT_MAX_VEL_GEAR_REF、9-367）だけ。
+    #   ⛔ Bug 123（12-01）: 9-367 で run 名が *_nx → *_nxagv に変わったのに、ここは *_nx のままで 4 組とも「比べる相手が無い」と素通りしていた
+    ('設計空間の直し 対 元 押し 中腕（9-362）', ['tripo_pjp_mid_phys_vp_nxagv', 'tripo_pjp_mid_phys_vp'], NX362),
+    ('設計空間の直し 対 元 押し 長腕（9-362）', ['tripo_pjp_long_phys_vp_nxagv', 'tripo_pjp_long_phys_vp'], NX362),
+    ('設計空間の直し 対 元 到達 中腕（9-362）', ['tripo_pj_mid_phys_nxagv', 'tripo_pj_mid_phys'], NX362),
+    ('設計空間の直し 対 元 到達 長腕（9-362）', ['tripo_pj_long_phys_nxagv', 'tripo_pj_long_phys'], NX362),
 ]
 # 到達 対 押しでも同じでなければならないキー
 COMMON = {'reward_specs.ctrl_cost_coeff', 'fix_base', 'robot_param_scale', 'fix_skeleton',
@@ -603,6 +605,11 @@ def diff_runs(a, b, allowed):
     oa, ob = _overrides(a), _overrides(b)
     if oa is None or ob is None:
         return None
+    # ⭐ Bug 123（12-01）: 'launch_env.<変数>' を allowed に書くと、その変数だけを外して launch_env を比べる（丸ごと許すと他の物理の違いを見逃す）
+    skip = {k.split('.', 1)[1] for k in allowed if k.startswith('launch_env.')} if allowed != 'TASK' else set()
+    if skip:
+        for o_, r_ in ((oa, a), (ob, b)):
+            o_['launch_env'] = str(sorted((k, v) for k, v in (_launch_env(r_) or {}).items() if k not in skip))
     keys = COMMON if allowed == 'TASK' else (set(oa) | set(ob)) - IGNORE - set(allowed)
     out = []
     for k in sorted(keys):
