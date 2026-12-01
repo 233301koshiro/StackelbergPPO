@@ -20,6 +20,7 @@
     pair_forms.png         結果③（20 枚目）の左: 根元重と先端重の 2 つの形だけ（字の塊を置き換えた。2026-11-30）
     ranking_bands.png      結果②（19 枚目）の右: 中腕と長腕の 3 シードの帯（修論 図 4.4 を字を大きくして描き直した。2026-11-30）
     freeze_bands.png       前提の枚（結果①の前）の右: 押し・中腕の形も最適化 対 形を凍結の 3 シードの帯（修論 fig_r1r2_dots の (a) を字を大きくして描き直した。2026-11-30）
+    task_motion.png        実験の設定（前提の枚の前）: 中腕が学習した到達と押しの動きを上から（再生の軌跡。2026-12-01）
     payload_side.png       結果①の 2 枚目（18 枚目）の右: 縦型の腕を横から見た図。第1層の静力学が選んだ姿勢と肩のトルク 163 N·m、先端の荷物 20 kg（2026-11-30）
     advice_short.png / advice_199.png  結果③（19 枚目）の左の 3 段の箱の横に置く、短腕と 1.99 倍の腕を真上から見た図（2026-11-19、ユーザー「全体図を小さく乗せても修正指針をやっている状況が読みにくい」）。
                            実測の姿勢（先端が ★ に最も近づいた瞬間。系譜 9-279 の tripo_pj_short_phys_cg と tripo_pjr199_phys）で、描き方は make_slide_flow.py の top_view をそのまま使う
@@ -90,6 +91,67 @@ def draw_arm(ax, x0, y0, lengths, scale, width=0.035, base_r=0.05):
         ax.plot([x], [y0], 'o', color='black', ms=4, zorder=3)
         x += L * scale
     return x
+
+
+# ---------------------------------------------------------------- 実験の設定（タスク 2 つの動き）
+def task_motion():
+    """実験の設定（前提の枚の前に足す枚）の図: 中腕が学習した動きを、到達と押しで 1 コマずつ上から（2026-12-01、ユーザー
+    「16 枚目で初めて押しが出てくる」「箱を押している図と到達する図とともに…示されるスライドがあったほうがわかりやすい」）。
+
+    軌跡は学習済みの方策の再生（`single_run/<run>/trace/arm_trace.npz`、目視記録で見たもの）。到達は tripo_pj_mid_phys、
+    押しは前提の枚と同じ tripo_pjp_mid_phys_vp（どちらも seed0）。カプセルの輪郭は plot_run.py と同じ取り方。
+    """
+    import sys, yaml
+    sys.path.insert(0, str(ROOT / 'scripts'))
+    from plot_run import cube_half, stadium
+    FS = 22
+    fig, axs = plt.subplots(1, 2, figsize=(12.0, 5.2))
+    for a, (run, title) in zip(axs, [('tripo_pj_mid_phys', '到達：先端を目標で止める'),
+                                     ('tripo_pjp_mid_phys_vp', '押し：箱を前へ押し出す')]):
+        z = np.load(ROOT / 'single_run' / run / 'trace' / 'arm_trace.npz', allow_pickle=True)
+        xp, xm = z['xpos'], z['xmat']
+        cf = np.asarray(z['cap_fromto'], float)
+        c0 = xp + np.einsum('tlij,lj->tli', xm, cf[:, :3])
+        c1 = xp + np.einsum('tlij,lj->tli', xm, cf[:, 3:])
+        tip = (xp + np.einsum('tlij,lj->tli', xm, z['bone_offset']))[:, -1]
+        rad = np.asarray(z['geom_size'], float).ravel()
+        tgt = np.asarray(z['target'], float)
+        push = 'pjp' in run
+        if push:
+            cube = z['cube']
+            hit = int(np.where(np.linalg.norm(cube - cube[0], axis=1) > 0.002)[0][0])
+            ks = [0, hit // 2, hit, len(xp) - 1]
+        else:
+            d = np.linalg.norm(tip[:, :2] - tgt[:2], axis=1)
+            ks = [0, int(np.argmax(d < 0.01)) // 2, int(np.argmax(d < 0.01)), len(xp) - 1]
+            ks = [ks[0], ks[3]]   # 到達は動きが小さい（先端 0.88 → 0.80 m）ので、最初と最後だけ
+        alphas = np.linspace(0.25, 1.0, len(ks))
+        a.add_patch(Circle((0, 0), 0.07, fc='#bdbdbd', ec='#9e9e9e', lw=1.5, zorder=1))
+        if push:
+            h = cube_half(yaml.safe_load(open(ROOT / 'single_run' / run / '.hydra' / 'config.yaml'))['xml_name'])
+            for k, ls, fc in [(0, '--', 'none'), (len(xp) - 1, '-', '#f6d28b')]:
+                a.add_patch(Rectangle((cube[k, 0] - h[0], cube[k, 1] - h[1]), 2 * h[0], 2 * h[1], fc=fc, ec='#b7791f',
+                                      lw=2.5, ls=ls, zorder=2))
+            a.text(cube[0, 0], cube[0, 1], '最初', ha='center', va='center', fontsize=FS - 6, color='#8a5a12', zorder=7)
+            a.text(cube[-1, 0], cube[-1, 1], '最後', ha='center', va='center', fontsize=FS - 6, color='#8a5a12', zorder=7)
+            a.text(cube[-1, 0], cube[-1, 1] + h[1] + 0.04, '箱', ha='center', va='bottom', fontsize=FS - 2, color='#8a5a12')
+        else:
+            a.plot(tgt[0], tgt[1], marker='*', ms=30, color=WARN, mec='#8a5a12', zorder=6)
+            a.text(tgt[0], tgt[1] + 0.12, '目標', ha='center', va='bottom', fontsize=FS - 4, color='#8a5a12')
+        a.plot(tip[:, 0], tip[:, 1], color=MUTED, lw=1.5, ls=':', zorder=3)
+        for k, al in zip(ks, alphas):
+            for i in range(1, len(rad)):
+                o = stadium(c0[k, i, :2], c1[k, i, :2], rad[i])
+                a.fill(o[:, 0], o[:, 1], color=LINK_COLORS[i - 1], alpha=al * 0.85, lw=0, zorder=4)
+        a.set_title(title, fontsize=FS, color=INK, loc='left', pad=12)
+        a.set_aspect('equal')
+        a.set_xlim(-0.35, 1.75)
+        a.set_ylim(-0.45, 1.05)
+        a.axis('off')
+        print(f'[task_motion] {run}: snapshots {ks}' + (f' hit {hit} box dx {np.linalg.norm(cube[-1,:2]-cube[0,:2]):.2f} m' if push else ''))
+    fig.text(0.5, 0.02, '上から見た図。薄い姿勢から濃い姿勢へ時間が進む。点線は先端の軌跡', ha='center', fontsize=FS - 6, color=MUTED)
+    fig.subplots_adjust(left=0.01, right=0.99, top=0.88, bottom=0.08, wspace=0.04)
+    save(fig, 'task_motion.png')
 
 
 # ---------------------------------------------------------------- 切り抜き
@@ -598,3 +660,4 @@ if __name__ == '__main__':
     ranking_bands()
     freeze_bands()
     payload_side()
+    task_motion()
