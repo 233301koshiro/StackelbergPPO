@@ -508,6 +508,15 @@ COMPARISONS = [
     ('設計空間の直し 対 元 押し 長腕（9-362）', ['tripo_pjp_long_phys_vp_nxagv', 'tripo_pjp_long_phys_vp'], NX362),
     ('設計空間の直し 対 元 到達 中腕（9-362）', ['tripo_pj_mid_phys_nxagv', 'tripo_pj_mid_phys'], NX362),
     ('設計空間の直し 対 元 到達 長腕（9-362）', ['tripo_pj_long_phys_nxagv', 'tripo_pj_long_phys'], NX362),
+    # ⭐ 12-01 夜: 9-362 の seed 1・2（queue_1202_nxagv_seeds.sh、読み 62-4〜62-6）。元は修論の帯を作った同じ seed の run
+    ('設計空間の直し 対 元 押し 中腕 seed1（9-362）', ['tripo_pjp_mid_phys_s2_ws_vp_nxagv', 'tripo_pjp_mid_phys_s2_ws_vp'], NX362),
+    ('設計空間の直し 対 元 押し 長腕 seed1（9-362）', ['tripo_pjp_long_phys_s2_ws_vp_nxagv', 'tripo_pjp_long_phys_s2_ws_vp'], NX362),
+    ('設計空間の直し 対 元 到達 中腕 seed1（9-362）', ['tripo_pj_mid_phys_s2_ws_nxagv', 'tripo_pj_mid_phys_s2_ws'], NX362),
+    ('設計空間の直し 対 元 到達 長腕 seed1（9-362）', ['tripo_pj_long_phys_s2_ws_nxagv', 'tripo_pj_long_phys_s2_ws'], NX362),
+    ('設計空間の直し 対 元 押し 中腕 seed2（9-362）', ['tripo_pjp_mid_phys_s3_vp_nxagv', 'tripo_pjp_mid_phys_s3_vp'], NX362),
+    ('設計空間の直し 対 元 押し 長腕 seed2（9-362）', ['tripo_pjp_long_phys_s3_vp_nxagv', 'tripo_pjp_long_phys_s3_vp'], NX362),
+    ('設計空間の直し 対 元 到達 中腕 seed2（9-362）', ['tripo_pj_mid_phys_s3_nxagv', 'tripo_pj_mid_phys_s3'], NX362),
+    ('設計空間の直し 対 元 到達 長腕 seed2（9-362）', ['tripo_pj_long_phys_s3_nxagv', 'tripo_pj_long_phys_s3'], NX362),
 ]
 # 到達 対 押しでも同じでなければならないキー
 COMMON = {'reward_specs.ctrl_cost_coeff', 'fix_base', 'robot_param_scale', 'fix_skeleton',
