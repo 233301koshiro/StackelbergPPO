@@ -201,7 +201,7 @@ def main():
         ax.set_xlim(x0, x1); ax.set_ylim(z0, z1); ax.set_aspect('equal')
         ax.set_title(f'{label}\n上腕 {links[0]["組めた_mm"]:.1f} mm・前腕 {links[1]["組めた_mm"]:.1f} mm' if K == 1.0 else
                      f'{label}\n上腕 {links[0]["組めた_mm"]:.1f}・前腕 {links[1]["組めた_mm"]:.1f} mm', fontsize=7 * K)   # 字を大きくしたら隣と重ならないよう短く小さく
-        ax.set_xlabel('前方 [mm]', fontsize=(9 if K == 1.0 else 7) * K)
+        ax.set_xlabel('前方 [mm]' if K == 1.0 else '根元から前方への距離 [mm]', fontsize=(9 if K == 1.0 else 7) * K)   # 0 は関節 1 の軸（箱への距離ではない）
         ax.tick_params(labelsize=(8 if K == 1.0 else 7) * K)
     np.atleast_1d(axs)[0].set_ylabel('高さ [mm]', fontsize=(9 if K == 1.0 else 7) * K)
     from matplotlib.lines import Line2D
