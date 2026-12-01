@@ -57,12 +57,21 @@ h1{font-size:26px;font-weight:700;letter-spacing:.02em;margin:0 0 4px}
 .md a{color:var(--accent)}
 .empty{color:var(--ink-3);padding:24px 0}
 .note{font-size:12px;color:var(--ink-3);margin:10px 0 0}
+/* 流れ: ジャンルごとに、教授の問いを入口から追い質問へ。字下げが深さ */
+.genre{font-size:17px;font-weight:700;margin:26px 0 2px;padding-top:6px;border-top:2px solid var(--ink)}
+.genre:first-child{margin-top:12px}
+.card.turn{margin-left:calc(var(--d) * 16px);padding-left:10px;border-left:2px solid var(--line)}
+.card.turn[data-d="0"]{border-left-color:var(--accent)}
+.who{font-size:12px;color:var(--ink-3)}
+.depth{font-family:var(--f-mono);font-size:12px;color:var(--ink-3)}
+.hole{margin-left:calc(var(--d) * 16px);padding:10px 12px;margin-block:10px;border:1px dashed var(--bad);border-radius:8px;color:var(--ink-2);font-size:14px}
+.hole b{color:var(--bad);font-weight:500}
 </style>
 
 <div class="wrap">
 <header class="top">
   <h1>想定問答</h1>
-  <p class="lead">発表で聞かれそうな突っ込みを、聞かれやすい順に。まず自分で答えてから「30 秒の答え」を開く。</p>
+  <p class="lead">発表で聞かれそうな突っ込みを、聞かれやすい順に。まず自分で答えてから「30 秒の答え」を開く。「流れ」はジャンルごとに、答えた後にどこへ掘られるかを会話の順に並べたもの。</p>
   <p class="note">★★★ スライドを見ただけで出る　★★ 結果に踏み込むと出る　★ 論文を読んだ人から出る。元の md（想定問答.md）の写しで、正は md。</p>
 </header>
 <div class="bar">
@@ -71,6 +80,7 @@ h1{font-size:26px;font-weight:700;letter-spacing:.02em;margin:0 0 4px}
     <button type="button" data-t="2" aria-pressed="false">★★</button>
     <button type="button" data-t="1" aria-pressed="false">★</button>
     <button type="button" data-t="all" aria-pressed="false">すべて</button>
+    <button type="button" data-t="flow" aria-pressed="false">流れ</button>
   </div>
   <input id="q" type="search" placeholder="言葉で探す（例: seed、実機、ホッケー）" aria-label="言葉で探す">
   <span id="count"></span>
@@ -80,26 +90,38 @@ h1{font-size:26px;font-weight:700;letter-spacing:.02em;margin:0 0 4px}
 
 <script>
 const DATA=/*__DATA__*/[];
+const FLOW=/*__FLOW__*/[];
 const $=s=>document.querySelector(s);
 const md=s=>window.marked?marked.parse(s):`<pre style="white-space:pre-wrap">${s.replace(/[&<]/g,c=>c==="&"?"&amp;":"&lt;")}</pre>`;
 const esc=s=>s.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 let tier="3",query="";
-function card(it){
+function card(it,turn){
   const stars=it.tier>0?"★".repeat(it.tier):it.tier===0?"対象外":"目次に無い";
   const acts=[];
   if(it.short) acts.push(`<button type="button" class="a30" data-p="s">30 秒の答え</button>`);
   if(it.taboo) acts.push(`<button type="button" class="ng" data-p="n">言ってはいけない</button>`);
   acts.push(`<button type="button" data-p="f">全文</button>`);
-  return `<article class="card" id="${it.id}"><div class="meta"><span class="stars">${stars}</span><span class="num">${it.id.replace("-axes","（関節軸）")}</span>${it.scene?`<span class="scene">${esc(it.scene)}</span>`:""}</div>
-  <h2 class="q">${esc(it.lay)}</h2><div class="acts">${acts.join("")}</div>
+  const head=turn?`<span class="who">${turn.depth?"追い質問":"入口"}</span><span class="depth">${"›".repeat(turn.depth)}</span>`:"";
+  return `<article class="card${turn?" turn":""}" id="${it.id}"${turn?` data-d="${turn.depth}" style="--d:${turn.depth}"`:""}><div class="meta">${head}<span class="stars">${stars}</span><span class="num">${it.id.replace("-axes","（関節軸）")}</span>${it.scene?`<span class="scene">${esc(it.scene)}</span>`:""}</div>
+  <h2 class="q">${esc(turn?turn.say:it.lay)}</h2><div class="acts">${acts.join("")}</div>
   <div class="panel short" data-k="s" hidden>${esc(it.short)}</div>
   <div class="panel ngp md" data-k="n" hidden></div>
   <div class="panel md" data-k="f" hidden></div></article>`;
 }
+function renderFlow(){
+  const byId=Object.fromEntries(DATA.map(d=>[d.id,d]));
+  let n=0;
+  $("#list").innerHTML=FLOW.map(g=>`<h2 class="genre">${esc(g.genre)}</h2>`+g.items.map(t=>{
+    if(!t.id||!byId[t.id]) return `<div class="hole" style="--d:${t.depth}"><b>まだ Q が無い追い質問</b>「${esc(t.say)}」${t.note?`<br>${esc(t.note)}`:""}</div>`;
+    n++; return card(byId[t.id],t);
+  }).join("")).join("");
+  $("#count").textContent=`${n} 問・${FLOW.length} ジャンル`;
+}
 function render(){
+  if(tier==="flow"&&!query.trim()) return renderFlow();
   const q=query.trim().toLowerCase();
   const list=DATA.filter(it=>(tier==="all"||String(it.tier)===tier)&&(!q||(it.lay+it.title+it.short+it.full).toLowerCase().includes(q)));
-  $("#list").innerHTML=list.length?list.map(card).join(""):`<p class="empty">当てはまる問いはありません。段を「すべて」にするか、別の言葉で探してください。</p>`;
+  $("#list").innerHTML=list.length?list.map(it=>card(it)).join(""):`<p class="empty">当てはまる問いはありません。段を「すべて」にするか、別の言葉で探してください。</p>`;
   $("#count").textContent=`${list.length} 問`;
 }
 document.addEventListener("click",e=>{

@@ -9,6 +9,9 @@ Artifact に公開し直す（公開先は想定問答.md の冒頭）。
 - 目次の ★ の行と「対象外」の行に出てくる Q 番号
 - 各 Q（見出し「## Q1:」「### Q7.」など）: 見出しの問い、直下の「🗣️ **30 秒**:」の行、
   「言ってはいけない」を含む段落と「- ❌」の行、全文
+- 「ジャンル別の流れ」の節（2026-12-01）: ジャンルごとに、教授の問いを入口から追い質問の順に並べたもの。
+  字下げ 2 つで 1 段深い。ページの「流れ」で会話の順に出る。--check はこの節の重複と漏れ
+  （本文にあるのに流れに無い Q・流れにあるのに本文に無い Q）も出す
 
 使い方:
     python3 scripts/build_qa_page.py            # 想定問答.html を書く
@@ -125,6 +128,32 @@ def parse_index(text):
     return info, order
 
 
+FLOW_LINE = re.compile(r'^( *)- (Q\d+b?(?:（(?:関節軸|シード数)）)?|（未作成）)\s*「(.+?)」(.*)$')
+
+
+def parse_flow(text):
+    """「ジャンル別の流れ」の節から [{genre, items:[{depth, id, say, note}]}] を取る。"""
+    start = text.find('## 💬 ジャンル別の流れ')
+    if start < 0:
+        return []
+    end = text.find('\n---', start)
+    genres = []
+    for ln in text[start:end].split('\n'):
+        if ln.startswith('### '):
+            genres.append({'genre': ln[4:].strip(), 'items': []})
+            continue
+        m = FLOW_LINE.match(ln)
+        if not m or not genres:
+            continue
+        ref = m.group(2)
+        qid = None
+        if ref != '（未作成）':
+            qid = 'Q14-axes' if ref == 'Q14（関節軸）' else re.sub(r'（.*）', '', ref)
+        genres[-1]['items'].append({'depth': len(m.group(1)) // 2, 'id': qid, 'say': m.group(3),
+                                    'note': m.group(4).strip().lstrip('—').strip()})
+    return genres
+
+
 def build(check=False):
     text = open(SRC, encoding='utf-8').read()
     qs = split_questions(text)
@@ -150,6 +179,9 @@ def build(check=False):
         return (1, n)
     items.sort(key=sort_key)
     missing = [k for k in order if k not in byid]
+    flow = parse_flow(text)
+    in_flow = [it['id'] for g in flow for it in g['items'] if it['id']]
+    stub = {q['id'] for q in qs if '重複したので' in q['title'] or '統合した' in q['title']}
     stats = {
         'questions': len(items),
         'tier3': sum(1 for i in items if i['tier'] == 3),
@@ -159,6 +191,11 @@ def build(check=False):
         'not_in_index': [i['id'] for i in items if i['tier'] == -1],
         'short_answers': sum(1 for i in items if i['short']),
         'index_ids_without_section': missing,
+        'flow_genres': len(flow),
+        'flow_open_holes': sum(1 for g in flow for it in g['items'] if not it['id']),
+        'flow_duplicates': sorted({k for k in in_flow if in_flow.count(k) > 1}),
+        'flow_ids_without_section': [k for k in in_flow if k not in byid],
+        'sections_not_in_flow': [q['id'] for q in qs if q['id'] not in in_flow and q['id'] not in stub],
     }
     print(json.dumps(stats, ensure_ascii=False))
     if check:
@@ -167,6 +204,7 @@ def build(check=False):
     tpl = open(tpl_path, encoding='utf-8').read()
     data = json.dumps(items, ensure_ascii=False).replace('</', '<\\/')
     html = tpl.replace('/*__DATA__*/[]', data)
+    html = html.replace('/*__FLOW__*/[]', json.dumps(flow, ensure_ascii=False).replace('</', '<\\/'))
     open(OUT, 'w', encoding='utf-8').write(html)
     print(f'[write] {OUT} ({len(html)} bytes)')
 
