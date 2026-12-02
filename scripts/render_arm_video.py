@@ -201,6 +201,14 @@ def main():
                     help='当たり判定のカプセル（trace の cap_fromto と geom_size）を不透明で描き、メッシュは半透明にする')
     ap.add_argument('--mesh-alpha', type=float, default=0.35, dest='mesh_alpha',
                     help='--collision のときのメッシュの不透明度')
+    # ⭐ 2026-12-02（デモ用、ユーザー「20kgって書いた立方体を吊るしているような描画に」）: 先端の荷物（cfg の robot.payload_mass、
+    #   系譜 9-366）は物理では先端のリンクのカプセルの端に置いた点の質量で、形が無い。動画でだけ、先端から真下へ糸を垂らし、
+    #   「<kg> kg」と書いた鋼の立方体（1 辺は鋼の密度 7850 kg/m³ から）を吊るして描く。**見た目だけ**（当たり判定も質量も無い。
+    #   糸はいつも鉛直で、箱は振れない。止まっているときに先端に掛かる力は点の質量と同じ）。0 なら描かない
+    ap.add_argument('--payload', type=float, default=0.0,
+                    help='先端に吊るす荷物の質量 [kg] を描く（見た目だけ）。run の cfg の robot.payload_mass と同じ値を渡す')
+    ap.add_argument('--payload-string', type=float, default=0.10, dest='payload_string',
+                    help='--payload の糸の長さ [m]')
     args = ap.parse_args()
 
     d = np.load(args.trace, allow_pickle=True)
@@ -289,12 +297,28 @@ def main():
             caps[i] = ((Rc @ np.asarray(cm.vertices).T).T + (a + b) / 2, np.asarray(cm.faces), col)
             print(f'  当たり判定 body {names[i]}: 半径 {gsz[i]*1000:.1f} mm・長さ {h*1000:.1f} mm')
 
+    # ⭐ 先端の荷物（--payload、見た目だけ）。先端 = 最後の body のカプセルの終点（局所座標）。xml_robot._sync_inertial が
+    #   荷物を置く点（caps[0].end）と同じ。trace に cap_fromto が無ければ最後の body のボーンの先
+    pay = None
+    if args.payload > 0:
+        tip_local = (d['cap_fromto'][-1][3:] if 'cap_fromto' in d.files and d['cap_fromto'].shape[0] == L
+                     else bone[-1])
+        tip_w = xpos[:, -1] + np.einsum('tij,j->ti', xmat[:, -1], np.asarray(tip_local, float))
+        side = (args.payload / 7850.0) ** (1.0 / 3.0)
+        c_w = tip_w - np.array([0.0, 0.0, args.payload_string + side / 2])
+        pay = (tip_w, c_w, side)
+        zb = float((c_w[:tmax, 2] - side / 2).min())
+        print(f'  荷物 {args.payload:g} kg を描く（見た目だけ）: 先端の局所座標 {np.round(tip_local, 4).tolist()}、'
+              f'立方体の 1 辺 {side*1000:.0f} mm、糸 {args.payload_string*1000:.0f} mm、箱の底の最低 z {zb:.3f} m'
+              + ('  ⚠️ 床より下に描かれる' if zb < 0 else ''))
+
     # 描画範囲は**全時刻の実際の点**から決めて固定する（途中で視点が動くと比較しにくい）。
     # リンク原点だけだと先端メッシュがはみ出るので、最長ボーン 1 本ぶんだけ広げる。
     # ⚠️ **cube は画角に入れない。** Pusher の学習済み方策は cube を 15 m 吹き飛ばすので、
     # 入れると腕が豆粒になる（2026-09-04 に実際にそうなった）。cube は枠外へ出てよい。
     pts = np.vstack([xpos[:tmax].reshape(-1, 3)] + ([] if args.no_target else [target[None, :]])
-                    + [tr.reshape(-1, 3) for tr, _c in static_tris])   # ⭐ 柱・壁も画角に入れる
+                    + [tr.reshape(-1, 3) for tr, _c in static_tris]    # ⭐ 柱・壁も画角に入れる
+                    + ([] if pay is None else [pay[1][:tmax] - [0, 0, pay[2] / 2]]))   # 吊るした箱の底も
     pad = float(np.linalg.norm(bone, axis=1).max())
     lo, hi = pts.min(axis=0) - pad, pts.max(axis=0) + pad
     lo[2] = min(lo[2], 0.0)                      # 床は必ず入れる
@@ -341,11 +365,19 @@ def main():
             if caps[i] is not None:
                 Vc, Fc, cc = caps[i]
                 add((xpos[t, i] + (xmat[t, i] @ Vc.T).T)[Fc], cc[None, :])
+        if pay is not None:                     # 糸（細い角柱）と鋼の立方体。見た目だけ
+            tw, cw, sd = pay[0][t], pay[1][t], pay[2]
+            add(box_tris((tw + cw + [0, 0, sd / 2]) / 2, [0.003, 0.003, args.payload_string / 2]),
+                np.array([[0.15, 0.15, 0.15]]))
+            add(box_tris(cw, [sd / 2] * 3, cell=sd / 3), np.array([[0.36, 0.39, 0.42]]))
         if all_tri:
             ax.add_collection3d(Poly3DCollection(np.concatenate(all_tri), facecolors=np.concatenate(all_fc),
                                                  edgecolor='none', zorder=1))
         if not args.no_target:
             ax.scatter(*target, s=90, marker='*', color='#f59f00', depthshade=False, zorder=2)
+        if pay is not None:
+            ax.text(*pay[1][t], f'{args.payload:g} kg', fontsize=12, fontweight='bold', color='white',
+                    ha='center', va='center', zorder=3)
         if args.cube and cube_box is None and cube.ndim == 2 and np.any(cube[t]):
             ax.scatter(*cube[t], s=70, marker='s', color='#c2255c', depthshade=False)
         ax.set_xlim(ctr[0]-rad, ctr[0]+rad); ax.set_ylim(ctr[1]-rad, ctr[1]+rad)
