@@ -173,7 +173,7 @@
 | `dump_thesis_outline.py` | 修論の見出しを書き出す。`--write` で 構成.md の一覧を再生成、`--check` で食い違い検査 |
 | `eval_cnoid_numerical.py` | 数値で成功率・報酬を確認 |
 | `eval_cnoid_visual.py` | 動画（mp4）で記録 |
-| `eval_cnoid_viewer.py` | GUI でリアルタイム再生 |
+| `eval_cnoid_viewer.py` | GUI でリアルタイム再生。⭐ 荷物の run（cfg の `robot.payload_mass`）は先端に吊るした「<kg> kg」の箱を見た目だけで描く（`VIEWER_PAYLOAD`、2026-12-02）。`VIEWER_SNAPSHOT` で画面を png に保存 |
 | `eval_cross_env.py` | ネイティブ物理エンジンでの評価（サブプロセス分離） |
 | `plot_rewards.py` | 学習曲線グラフ |
 | `visualize_morph_changes.py` | 形態変化の可視化 |

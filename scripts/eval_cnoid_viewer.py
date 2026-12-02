@@ -149,6 +149,83 @@ if _cam:
     except Exception as e:
         print(f'[viewer] ⚠️ カメラを設定できない（既定のまま）: {e!r}')
 
+# ⭐ 先端の荷物を画面に描く（2026-12-02、デモ用、ユーザー「choreonoidでやるのは難しいの？」→ B 案）。
+#   物理の荷物は cfg の robot.payload_mass で、先端のリンクのカプセルの端に置いた点の質量（xml_robot._sync_inertial）。形が無いので
+#   画面では見えない。ここでは mp4（render_arm_video.py --payload）と同じく、先端から真下へ糸を垂らし、鋼の立方体
+#   （1 辺は密度 7850 kg/m³ から。20 kg で 137 mm）を毎コマその位置へ動かす。
+#   **見た目だけ**: 物体は RootItem 直下の SceneItem に置き、シミュレーションの世界（WorldItem）にも body の定義にも入れない
+#   （body を足すと状態の並びが変わりうる。mujoco_env_choreonoid.py の目標の印の注記）。糸はいつも鉛直で、箱は振れない。
+#   VIEWER_PAYLOAD=<kg> で上書き、0 で描かない。VIEWER_PAYLOAD_STRING=<m> で糸の長さ（既定 0.10、mp4 と同じ）
+_pay_kg = float(os.environ.get('VIEWER_PAYLOAD', (getattr(cfg, 'robot_cfg', None) or {}).get('payload_mass', 0) or 0))
+_pay = None
+if _pay_kg > 0:
+    try:
+        import cnoid.Util as _U
+        from cnoid.Base import SceneItem as _SceneItem, RootItem as _RootItem
+        _side = (_pay_kg / 7850.0) ** (1.0 / 3.0)
+        _str_len = float(os.environ.get('VIEWER_PAYLOAD_STRING', '0.10'))
+        _mg = _U.MeshGenerator()
+
+        def _sg_shape(mesh, rgb):
+            sh = _U.SgShape()
+            sh.setMesh(mesh)
+            sh.getOrCreateMaterial().setDiffuseColor(np.array(rgb, dtype=float))
+            return sh
+
+        _box_tf = _U.SgPosTransform()
+        _box_tf.addChild(_sg_shape(_mg.generateBox(np.array([_side] * 3)), [0.36, 0.39, 0.42]))
+        _str_tf = _U.SgPosTransform()
+        _str_tf.addChild(_sg_shape(_mg.generateBox(np.array([0.006, 0.006, _str_len])), [0.15, 0.15, 0.15]))
+        # 「20 kg」の字: 箱のカメラ側（−y）の面のすぐ外に置く
+        _txt = _U.SgText()
+        _txt.text = f'{_pay_kg:g} kg'
+        _txt.textHeight = 0.30 * _side
+        _txt.color = np.array([1.0, 1.0, 1.0])
+        _txt_tf = _U.SgPosTransform()
+        # SgText は局所の xy 平面に +z を向いて描かれる → x 軸まわりに +90° 回して −y（カメラ側）へ向け、字の上を +z にする
+        _txt_tf.setRotation(np.array([[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]]))
+        _txt_tf.addChild(_txt)
+        _pay_item = _SceneItem()
+        _pay_item.setName(f'荷物 {_pay_kg:g} kg（見た目だけ）')
+        for _n in (_str_tf, _box_tf, _txt_tf):
+            _pay_item.topNode.addChild(_n)
+        _RootItem.instance.addChildItem(_pay_item)
+        _pay_item.setChecked(True)
+        _pay = (_box_tf, _str_tf, _txt_tf, _side, _str_len)
+        print(f'[viewer] ⭐ 荷物 {_pay_kg:g} kg を描く（見た目だけ）: 立方体の 1 辺 {_side*1000:.0f} mm、糸 {_str_len*1000:.0f} mm', flush=True)
+    except Exception as e:
+        print(f'[viewer] ⚠️ 荷物を描けない（物理はそのまま）: {e!r}', flush=True)
+
+
+def _payload_point():
+    """物理の荷物の点（先端のリンクのカプセルの終点、世界座標）。record_arm_trace.py の _cap_fromto・mp4 と同じ点"""
+    last = env.robot.bodies[-1]
+    pos, mat = env._body_xpos.get(last.name), env._body_xmat.get(last.name)
+    g = last.geoms[0].node if getattr(last, 'geoms', None) else None
+    if pos is None or mat is None or g is None or not g.get('fromto'):
+        return np.asarray(env._arm_tip_pos, dtype=float)
+    end_local = np.array(g.get('fromto').split(), dtype=float)[3:]
+    return np.asarray(pos, dtype=float) + np.asarray(mat, dtype=float).reshape(3, 3) @ end_local
+
+
+def _update_payload():
+    if _pay is None:
+        return
+    box_tf, str_tf, txt_tf, side, L = _pay
+    try:
+        tip = _payload_point()
+    except Exception:
+        return
+    if not np.all(np.isfinite(tip)):
+        return
+    box_c = tip - np.array([0.0, 0.0, L + side / 2])
+    str_tf.setTranslation(tip - np.array([0.0, 0.0, L / 2]))
+    box_tf.setTranslation(box_c)
+    txt_tf.setTranslation(box_c + np.array([-0.30 * side, -(side / 2 + 0.002), -0.10 * side]))   # 字の原点は左下寄りなので左下へずらして面の中央に
+    for n in (str_tf, box_tf, txt_tf):
+        n.notifyUpdate()
+
+
 def _say(text):
     """ターミナルと Choreonoid のメッセージ欄の両方に出す。"""
     print(text, flush=True)
@@ -220,6 +297,7 @@ try:
             next_state, reward, term, trunc, info = env.step(action)
 
             # GUI 更新：processEvent() でシーンビューを描画
+            _update_payload()
             IU.processEvent()
 
             if info.get('stage') == 'skeleton_transform':
@@ -250,6 +328,21 @@ try:
                 # 実行フェーズのみスリープ（形態変換フェーズは速送り）
                 if not warm:
                     time.sleep(step_interval)
+                # ⭐ 確かめる用（2026-12-02）: VIEWER_SNAPSHOT=<接頭辞> で、実行の 1・250・500・1000 step の画面を png に保存する
+                #   （Xvfb の上で回すと、画面を出さずに見た目を確かめられる）
+                _snap = os.environ.get('VIEWER_SNAPSHOT')
+                if _snap and exec_steps in (1, 250, 500, 1000):
+                    try:
+                        # ⚠️ SceneWidget.getImage() は QImage を Python へ渡せない（TypeError）ので、X の画面ごと ffmpeg で撮る
+                        import subprocess as _sp
+                        _p = f'{_snap}_ep{ep + 1}_s{exec_steps}.png'
+                        _sp.run(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'x11grab', '-i', os.environ.get('DISPLAY', ':0'),
+                                 '-frames:v', '1', _p], check=True, timeout=20)
+                        print(f'[viewer] 画面を保存: {_p}' + (f'  荷物の点 {np.round(_payload_point(), 3).tolist()}'
+                              f'  先端（報酬の点） {np.round(np.asarray(env._arm_tip_pos), 3).tolist()}' if _pay is not None else ''),
+                              flush=True)
+                    except Exception as e:
+                        print(f'[viewer] ⚠️ 画面を保存できない: {e!r}', flush=True)
                 if exec_steps % 250 == 0:
                     if _is_reach:
                         _d = float(np.linalg.norm(np.asarray(env._arm_tip_pos) - _target)) * 1000
