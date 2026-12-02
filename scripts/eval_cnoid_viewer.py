@@ -179,7 +179,7 @@ if _pay_kg > 0:
         # 「20 kg」の字: 箱のカメラ側（−y）の面のすぐ外に置く
         _txt = _U.SgText()
         _txt.text = f'{_pay_kg:g} kg'
-        _txt.textHeight = 0.30 * _side
+        _txt.textHeight = 0.17 * _side   # ⚠️ 字の幅は描画の環境で違う（実機の画面は仮想画面より約 1.8 倍広い）。実機で面に収まる大きさ
         _txt.color = np.array([1.0, 1.0, 1.0])
         _txt_tf = _U.SgPosTransform()
         # SgText は局所の xy 平面に +z を向いて描かれる → x 軸まわりに +90° 回して −y（カメラ側）へ向け、字の上を +z にする
@@ -221,7 +221,7 @@ def _update_payload():
     box_c = tip - np.array([0.0, 0.0, L + side / 2])
     str_tf.setTranslation(tip - np.array([0.0, 0.0, L / 2]))
     box_tf.setTranslation(box_c)
-    txt_tf.setTranslation(box_c + np.array([-0.30 * side, -(side / 2 + 0.002), -0.10 * side]))   # 字の原点は左下寄りなので左下へずらして面の中央に
+    txt_tf.setTranslation(box_c + np.array([-0.39 * side, -(side / 2 + 0.002), -0.08 * side]))   # 字の原点は左端・下寄りなので、左下へずらして面の中央に（実機の画面で合わせた）
     for n in (str_tf, box_tf, txt_tf):
         n.notifyUpdate()
 
