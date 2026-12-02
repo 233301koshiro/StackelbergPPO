@@ -7,6 +7,8 @@ Artifact に公開し直す（公開先は想定問答.md の冒頭）。
 取り出すもの:
 - 目次（「発表で聞かれる順の目次」）の ★★★ / ★★ の表: 順・場面・Q・素人の言い方
 - 目次の ★ の行と「対象外」の行に出てくる Q 番号
+- ★★★ の中の「#### まず」で始まる小見出しの下の表の Q（2026-12-02 夜）: 先に固める問いとして `first` を付け、
+  ページは「まず」の印・絞り込みのボタン・★★★ の「まず準備する／その次」の 2 段で見せる
 - 各 Q（見出し「## Q1:」「### Q7.」など）: 見出しの問い、直下の「🗣️ **30 秒**:」の行、
   「言ってはいけない」を含む段落と「- ❌」の行、全文
 - 「ジャンル別の流れ」の節（2026-12-01）: ジャンルごとに、教授の問いを入口から追い質問の順に並べたもの。
@@ -94,8 +96,13 @@ def parse_index(text):
     end = text.find('\n---', start)
     block = text[start:end]
     tier = None
+    first = False   # ⭐ 2026-12-02 夜: ★★★ の中の「#### まず」の表の Q に印を付ける（ページで先頭に出す）
     info, order = {}, []
     for ln in block.split('\n'):
+        if ln.startswith('#### '):
+            first = ln.startswith('#### まず')
+        elif ln.startswith('### '):
+            first = False
         if ln.startswith('### ★★★'):
             tier = 3
         elif ln.startswith('### ★★'):
@@ -113,7 +120,8 @@ def parse_index(text):
                     key = 'Q14-axes' if (qid == 'Q14' and '関節軸' in qcell) else qid
                     if key in info:
                         continue
-                    info[key] = {'tier': tier, 'scene': cells[1], 'lay': cells[3].strip('「」'), 'no': cells[0]}
+                    info[key] = {'tier': tier, 'scene': cells[1], 'lay': cells[3].strip('「」'), 'no': cells[0],
+                                 'first': tier == 3 and first}
                     order.append(key)
         elif tier in (1, 0) and ln and not ln.startswith('###') and not ln.startswith('>'):
             body = re.sub(r'~~.*?~~', '', ln)
@@ -167,7 +175,7 @@ def build(check=False):
         body = re.sub(r'^> 🗣️ \*\*30 秒\*\*:.*\n?', '', body, flags=re.M).strip()
         body = re.sub(r'\n---\s*$', '', body).strip()
         items.append({
-            'id': q['id'], 'num': q['num'], 'tier': meta['tier'], 'scene': meta['scene'],
+            'id': q['id'], 'num': q['num'], 'tier': meta['tier'], 'first': bool(meta.get('first')), 'scene': meta['scene'],
             'lay': meta['lay'] or lay_question(q['title']), 'title': q['title'],
             'short': short_answer(q['lines']), 'taboo': strip_links(taboo(q['lines'])),
             'full': strip_links(body),
@@ -185,6 +193,7 @@ def build(check=False):
     stats = {
         'questions': len(items),
         'tier3': sum(1 for i in items if i['tier'] == 3),
+        'tier3_first': sum(1 for i in items if i['first']),
         'tier2': sum(1 for i in items if i['tier'] == 2),
         'tier1': sum(1 for i in items if i['tier'] == 1),
         'excluded': sum(1 for i in items if i['tier'] == 0),

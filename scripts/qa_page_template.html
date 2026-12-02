@@ -38,6 +38,10 @@ h1{font-size:26px;font-weight:700;letter-spacing:.02em;margin:0 0 4px}
 .stars{color:var(--star);letter-spacing:.05em}
 .num{font-family:var(--f-mono)}
 .scene{border:1px solid var(--line);border-radius:4px;padding:0 6px;background:var(--surface)}
+/* ★★★ のうち先に固める問い（md の「#### まず」の表） */
+.first{border-radius:4px;padding:0 6px;background:var(--accent);color:var(--bg);font-weight:500}
+.sect{font-size:15px;font-weight:700;margin:22px 0 0;padding-top:6px;border-top:2px solid var(--ink)}
+.sect span{font-weight:400;font-size:12px;color:var(--ink-3);margin-left:8px}
 .q{font-size:16px;font-weight:700;margin:0 0 8px}
 .acts{display:flex;flex-wrap:wrap;gap:6px}
 .acts button{font:inherit;font-size:13px;line-height:1.4;padding:4px 10px;border-radius:6px;border:1px solid var(--line);background:var(--surface);color:var(--ink-2);cursor:pointer}
@@ -72,10 +76,11 @@ h1{font-size:26px;font-weight:700;letter-spacing:.02em;margin:0 0 4px}
 <header class="top">
   <h1>想定問答</h1>
   <p class="lead">発表で聞かれそうな突っ込みを、聞かれやすい順に。まず自分で答えてから「30 秒の答え」を開く。「流れ」はジャンルごとに、答えた後にどこへ掘られるかを会話の順に並べたもの。</p>
-  <p class="note">★★★ スライドを見ただけで出る　★★ 結果に踏み込むと出る　★ 論文を読んだ人から出る。元の md（想定問答.md）の写しで、正は md。</p>
+  <p class="note">★★★ スライドを見ただけで出る　★★ 結果に踏み込むと出る　★ 論文を読んだ人から出る。「まず」は ★★★ のうち先に固める問いで、並びはデッキの順。元の md（想定問答.md）の写しで、正は md。</p>
 </header>
 <div class="bar">
   <div class="tiers" role="group" aria-label="段">
+    <button type="button" data-t="first" aria-pressed="false">まず</button>
     <button type="button" data-t="3" aria-pressed="true">★★★</button>
     <button type="button" data-t="2" aria-pressed="false">★★</button>
     <button type="button" data-t="1" aria-pressed="false">★</button>
@@ -102,7 +107,7 @@ function card(it,turn){
   if(it.taboo) acts.push(`<button type="button" class="ng" data-p="n">言ってはいけない</button>`);
   acts.push(`<button type="button" data-p="f">全文</button>`);
   const head=turn?`<span class="who">${turn.depth?"追い質問":"入口"}</span><span class="depth">${"›".repeat(turn.depth)}</span>`:"";
-  return `<article class="card${turn?" turn":""}" id="${it.id}"${turn?` data-d="${turn.depth}" style="--d:${turn.depth}"`:""}><div class="meta">${head}<span class="stars">${stars}</span><span class="num">${it.id.replace("-axes","（関節軸）")}</span>${it.scene?`<span class="scene">${esc(it.scene)}</span>`:""}</div>
+  return `<article class="card${turn?" turn":""}" id="${it.id}"${turn?` data-d="${turn.depth}" style="--d:${turn.depth}"`:""}><div class="meta">${head}<span class="stars">${stars}</span>${it.first?`<span class="first">まず</span>`:""}<span class="num">${it.id.replace("-axes","（関節軸）")}</span>${it.scene?`<span class="scene">${esc(it.scene)}</span>`:""}</div>
   <h2 class="q">${esc(turn?turn.say:it.lay)}</h2><div class="acts">${acts.join("")}</div>
   <div class="panel short" data-k="s" hidden>${esc(it.short)}</div>
   <div class="panel ngp md" data-k="n" hidden></div>
@@ -120,8 +125,14 @@ function renderFlow(){
 function render(){
   if(tier==="flow"&&!query.trim()) return renderFlow();
   const q=query.trim().toLowerCase();
-  const list=DATA.filter(it=>(tier==="all"||String(it.tier)===tier)&&(!q||(it.lay+it.title+it.short+it.full).toLowerCase().includes(q)));
-  $("#list").innerHTML=list.length?list.map(it=>card(it)).join(""):`<p class="empty">当てはまる問いはありません。段を「すべて」にするか、別の言葉で探してください。</p>`;
+  const list=DATA.filter(it=>(tier==="all"||(tier==="first"?it.first:String(it.tier)===tier))&&(!q||(it.lay+it.title+it.short+it.full).toLowerCase().includes(q)));
+  let html=list.map(it=>card(it)).join("");
+  if(tier==="3"&&!q){   // ★★★ は「まず」と「その次」の 2 段に分けて見せる
+    const a=list.filter(it=>it.first),b=list.filter(it=>!it.first);
+    html=`<h2 class="sect">まず準備する<span>${a.length} 問・デッキの順</span></h2>`+a.map(it=>card(it)).join("")
+        +`<h2 class="sect">その次<span>${b.length} 問</span></h2>`+b.map(it=>card(it)).join("");
+  }
+  $("#list").innerHTML=list.length?html:`<p class="empty">当てはまる問いはありません。段を「すべて」にするか、別の言葉で探してください。</p>`;
   $("#count").textContent=`${list.length} 問`;
 }
 document.addEventListener("click",e=>{
