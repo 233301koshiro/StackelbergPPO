@@ -26,6 +26,8 @@
 # ⭐ 12-02 に順を組み直した（ユーザー「おすすめの順で」）: 目標 z 0.8 の確かめ直し（queue_1202_payload_z08.sh）→ 9-362 の seed（queue_1202_nxagv_seeds.sh）→ このキューの残り → ばねの箱。
 #   11-27 夜に起動した版は 12-02 03:44 に PID で止めた（3 本は起動済み。起動し直すと「既にある。飛ばす」で残りの 5 本だけを起動する）。
 #   完走後の自動再生は前の起動の子（PID 1547573）が 8 本を見続けているので、同じ RUNS の再生が動いていれば起動しない。
+# ⭐ 12-02 夕方（ユーザー「おすすめで」）: 読み 68（縦型の荷物を可動域 ±180° で取り直す 3 本、queue_1202_payload_wide.sh）を 9-362 の seed の後・このキューの前に入れた。
+#   待っていた版（PID 2757694、何も起動していない）を PID で止め、待ちの条件に queue_1202_payload_wide.sh を足して起動し直した。
 set -u
 cd /userdir/StackelbergPPO
 Q=single_run/queue_1127d_box_offaxis.log
@@ -74,7 +76,7 @@ launch(){ local SRC=$1 RUN=$2 DY=$3
 log "=== 11-27 夜 箱を軸の外へ（系譜 9-363、読み 64）HEAD=$(git rev-parse --short HEAD)。8 本。9-361・9-362 のキューの起動が終わるのを待つ"
 git diff HEAD -- khrylib design_opt scripts/choreonoid_train.py > single_run/queue_1127d_box_offaxis.code.diff
 log "コードの未コミットの差分 $(wc -l < single_run/queue_1127d_box_offaxis.code.diff) 行を single_run/queue_1127d_box_offaxis.code.diff に残した（空ならコミット済み）"
-while pgrep -f "^bash scripts/queue_1127_armature_gear.sh" > /dev/null || pgrep -f "^bash scripts/queue_1127e_vertical_payload.sh" > /dev/null || pgrep -f "^bash scripts/queue_1127b_scaled_range.sh" > /dev/null || pgrep -f "^bash scripts/queue_1202_payload_z08.sh" > /dev/null || pgrep -f "^bash scripts/queue_1202_nxagv_seeds.sh" > /dev/null; do sleep 60; done
+while pgrep -f "^bash scripts/queue_1127_armature_gear.sh" > /dev/null || pgrep -f "^bash scripts/queue_1127e_vertical_payload.sh" > /dev/null || pgrep -f "^bash scripts/queue_1127b_scaled_range.sh" > /dev/null || pgrep -f "^bash scripts/queue_1202_payload_z08.sh" > /dev/null || pgrep -f "^bash scripts/queue_1202_nxagv_seeds.sh" > /dev/null || pgrep -f "^bash scripts/queue_1202_payload_wide.sh" > /dev/null; do sleep 60; done
 log "9-361・9-362 のキューは起動を終えた。枠が空くたびに始める"
 if ! pgrep -f "^bash scripts/watch_midrun.sh" > /dev/null; then
   nohup setsid bash scripts/watch_midrun.sh > /dev/null 2>&1 < /dev/null &
