@@ -11,6 +11,9 @@ Artifact に公開し直す（公開先は想定問答.md の冒頭）。
   ページは「まず」の印・絞り込みのボタン・★★★ の「まず準備する／その次」の 2 段で見せる
 - 各 Q（見出し「## Q1:」「### Q7.」など）: 見出しの問い、直下の「🗣️ **30 秒**:」の行、
   「言ってはいけない」を含む段落と「- ❌」の行、全文
+- 「枚ごとの素朴な問い」の節（2026-12-04）: 表の行（枚・問い・答え・見せる枚・深掘り）。ページの「枚ごと」で
+  デッキの枚の順に出る。答えは押したときだけ開き、深掘りの Q は押すとその Q へ飛ぶ。--check は、深掘りに
+  書いた Q が本文に無いもの（slide_deep_ids_without_section）も出す
 - 「ジャンル別の流れ」の節（2026-12-01）: ジャンルごとに、教授の問いを入口から追い質問の順に並べたもの。
   字下げ 2 つで 1 段深い。ページの「流れ」で会話の順に出る。--check はこの節の重複と漏れ
   （本文にあるのに流れに無い Q・流れにあるのに本文に無い Q）も出す
@@ -162,6 +165,29 @@ def parse_flow(text):
     return genres
 
 
+SLIDE_SEC = '## ⭐⭐ 枚ごとの素朴な問い'
+
+
+def parse_slides(text):
+    """「枚ごとの素朴な問い」の表から [{slide, q, star, a, show, deep:[Qid]}] を取る（2026-12-04）。"""
+    start = text.find(SLIDE_SEC)
+    if start < 0:
+        return []
+    end = text.find('\n---', start)
+    rows = []
+    for ln in text[start:end].split('\n'):
+        if not ln.startswith('| ') or ln.startswith('| 枚 |') or ln.startswith('|---'):
+            continue
+        cells = [c.strip() for c in ln.strip().strip('|').split(' | ')]
+        if len(cells) != 5:
+            continue
+        slide, q, a, show, deep = cells
+        star = q.startswith('⭐')
+        rows.append({'slide': slide, 'q': q.lstrip('⭐').strip(), 'star': star, 'a': strip_links(a),
+                     'show': strip_links(show), 'deep': re.findall(r'Q\d+b?', deep)})
+    return rows
+
+
 def build(check=False):
     text = open(SRC, encoding='utf-8').read()
     qs = split_questions(text)
@@ -187,6 +213,7 @@ def build(check=False):
         return (1, n)
     items.sort(key=sort_key)
     missing = [k for k in order if k not in byid]
+    slides = parse_slides(text)
     flow = parse_flow(text)
     in_flow = [it['id'] for g in flow for it in g['items'] if it['id']]
     stub = {q['id'] for q in qs if '重複したので' in q['title'] or '統合した' in q['title']}
@@ -200,6 +227,8 @@ def build(check=False):
         'not_in_index': [i['id'] for i in items if i['tier'] == -1],
         'short_answers': sum(1 for i in items if i['short']),
         'index_ids_without_section': missing,
+        'slide_questions': len(slides),
+        'slide_deep_ids_without_section': sorted({k for r in slides for k in r['deep'] if k not in byid}),
         'flow_genres': len(flow),
         'flow_open_holes': sum(1 for g in flow for it in g['items'] if not it['id']),
         'flow_duplicates': sorted({k for k in in_flow if in_flow.count(k) > 1}),
@@ -213,6 +242,7 @@ def build(check=False):
     tpl = open(tpl_path, encoding='utf-8').read()
     data = json.dumps(items, ensure_ascii=False).replace('</', '<\\/')
     html = tpl.replace('/*__DATA__*/[]', data)
+    html = html.replace('/*__SLIDES__*/[]', json.dumps(slides, ensure_ascii=False).replace('</', '<\\/'))
     html = html.replace('/*__FLOW__*/[]', json.dumps(flow, ensure_ascii=False).replace('</', '<\\/'))
     open(OUT, 'w', encoding='utf-8').write(html)
     print(f'[write] {OUT} ({len(html)} bytes)')

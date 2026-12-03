@@ -75,11 +75,12 @@ h1{font-size:26px;font-weight:700;letter-spacing:.02em;margin:0 0 4px}
 <div class="wrap">
 <header class="top">
   <h1>想定問答</h1>
-  <p class="lead">発表で聞かれそうな突っ込みを、聞かれやすい順に。まず自分で答えてから「30 秒の答え」を開く。「流れ」はジャンルごとに、答えた後にどこへ掘られるかを会話の順に並べたもの。</p>
+  <p class="lead">発表で聞かれそうな突っ込みを、聞かれやすい順に。「枚ごと」はスライドを見てまず聞かれる確認の問いを、デッキの枚の順に並べたもの。まず自分で答えてから「30 秒の答え」を開く。「流れ」はジャンルごとに、答えた後にどこへ掘られるかを会話の順に並べたもの。</p>
   <p class="note">★★★ スライドを見ただけで出る　★★ 結果に踏み込むと出る　★ 論文を読んだ人から出る。「まず」は ★★★ のうち先に固める問いで、並びはデッキの順。元の md（想定問答.md）の写しで、正は md。</p>
 </header>
 <div class="bar">
   <div class="tiers" role="group" aria-label="段">
+    <button type="button" data-t="slide" aria-pressed="false">枚ごと</button>
     <button type="button" data-t="first" aria-pressed="false">まず</button>
     <button type="button" data-t="3" aria-pressed="true">★★★</button>
     <button type="button" data-t="2" aria-pressed="false">★★</button>
@@ -96,6 +97,7 @@ h1{font-size:26px;font-weight:700;letter-spacing:.02em;margin:0 0 4px}
 <script>
 const DATA=/*__DATA__*/[];
 const FLOW=/*__FLOW__*/[];
+const SLIDES=/*__SLIDES__*/[];
 const $=s=>document.querySelector(s);
 const md=s=>window.marked?marked.parse(s):`<pre style="white-space:pre-wrap">${s.replace(/[&<]/g,c=>c==="&"?"&amp;":"&lt;")}</pre>`;
 const esc=s=>s.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -122,7 +124,23 @@ function renderFlow(){
   }).join("")).join("");
   $("#count").textContent=`${n} 問・${FLOW.length} ジャンル`;
 }
+function renderSlides(){
+  const byId=Object.fromEntries(DATA.map(d=>[d.id,d]));
+  const q=query.trim().toLowerCase();
+  const rows=SLIDES.filter(r=>!q||(r.slide+r.q+r.a+r.show).toLowerCase().includes(q));
+  let last="",html="";
+  rows.forEach((r,i)=>{
+    if(r.slide!==last){html+=`<h2 class="genre">${esc(r.slide)}</h2>`;last=r.slide}
+    const deep=r.deep.filter(k=>byId[k]).map(k=>`<button type="button" class="jump" data-q="${k}">${k}</button>`).join("");
+    html+=`<article class="card" id="s${i}"><div class="meta">${r.star?`<span class="first">挙げた問い</span>`:""}<span class="scene">見せる: ${esc(r.show)}</span></div>
+    <h2 class="q">${esc(r.q)}</h2><div class="acts"><button type="button" class="a30" data-p="a">答え</button>${deep?`<span class="who">深掘り</span>${deep}`:""}</div>
+    <div class="panel short" data-k="a" hidden>${esc(r.a)}</div></article>`;
+  });
+  $("#list").innerHTML=rows.length?html:`<p class="empty">当てはまる問いはありません。</p>`;
+  $("#count").textContent=`${rows.length} 問`;
+}
 function render(){
+  if(tier==="slide") return renderSlides();
   if(tier==="flow"&&!query.trim()) return renderFlow();
   const q=query.trim().toLowerCase();
   const list=DATA.filter(it=>(tier==="all"||(tier==="first"?it.first:String(it.tier)===tier))&&(!q||(it.lay+it.title+it.short+it.full).toLowerCase().includes(q)));
@@ -138,6 +156,8 @@ function render(){
 document.addEventListener("click",e=>{
   const t=e.target.closest(".tiers button");
   if(t){tier=t.dataset.t;document.querySelectorAll(".tiers button").forEach(b=>b.setAttribute("aria-pressed",b===t?"true":"false"));render();return}
+  const j=e.target.closest(".jump");
+  if(j){tier="all";query="";$("#q").value="";document.querySelectorAll(".tiers button").forEach(x=>x.setAttribute("aria-pressed",x.dataset.t==="all"?"true":"false"));render();const el=document.getElementById(j.dataset.q);if(el)el.scrollIntoView({block:"start"});return}
   const b=e.target.closest(".acts button");
   if(!b)return;
   const c=b.closest(".card"),k=b.dataset.p,open=b.getAttribute("aria-expanded")==="true";
@@ -146,10 +166,11 @@ document.addEventListener("click",e=>{
   if(open)return;
   b.setAttribute("aria-expanded","true");
   const p=c.querySelector(`.panel[data-k="${k}"]`),it=DATA.find(d=>d.id===c.id);
+  if(k==="a"){p.hidden=false;return}
   if(k==="n"&&!p.dataset.done){p.innerHTML=md(it.taboo);p.dataset.done=1}
   if(k==="f"&&!p.dataset.done){p.innerHTML=md(it.full);p.dataset.done=1}
   p.hidden=false;
 });
-$("#q").addEventListener("input",e=>{query=e.target.value;if(query&&tier!=="all"){tier="all";document.querySelectorAll(".tiers button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.t==="all"?"true":"false"))}render()});
+$("#q").addEventListener("input",e=>{query=e.target.value;if(query&&tier!=="all"&&tier!=="slide"){tier="all";document.querySelectorAll(".tiers button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.t==="all"?"true":"false"))}render()});
 render();
 </script>
