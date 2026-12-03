@@ -96,7 +96,7 @@ W, H = 1100, 392
 # 段ごとの外枠と題の色。赤（棄却）・緑（使える形）は図の中で意味を持つので避けた
 # 緑（制御・フォロワー）はスライドの役割の色なので段の色に使わない（スライドの作り方.md §4 の④）。② の青はユーザーの好みで残す（2026-11-10、茶から戻した。② は形を作る段なので「青＝形態」とも食い違わない）
 PHASES = [('① 画像整形', 5, 213, '#d9822b'), ('② モデル生成', 218, 655, '#3b78c2'),
-          ('③ 適性判定', 660, 882, '#8e5ea2'), ('④ 診断と修正指針', 887, 1095, '#546e7a')]
+          ('③ 適性判定', 660, 882, '#8e5ea2'), ('④ 診断と修正方針', 887, 1095, '#546e7a')]
 PHASE_FS = 18   # 段の題の字の大きさ。11-19 に当時いちばん長かった「③ タスクに向くか調べる」が段の幅 222 に収まる上限として決めた。11-20 に段の名前を論文の語にして短くなった（最長は「④ 診断と修正指針」）が、配置を動かさないため 18 のまま
 IMG_EDGE = '#c8c8c8'             # 状態の画像の枠（色の枠＝判定の出力 以外）
 
@@ -130,7 +130,7 @@ STATES = [  # (画像の key, 列, 説明, 枠の色)
     ('m3', 'm3', 'リンクごとの\nメッシュ', None),
     ('m4', 'm4', 'リンク長・半径', None),
     ('m5', 'm5', 'モデル（XML）', None),
-    ('fail1', 'gate', '棄却して修正指針\n「腕を1.99倍に」', NG),
+    ('fail1', 'gate', '棄却して修正方針\n「腕を1.99倍に」', NG),
     ('m6', 'm6', '学習した\n方策と形態', None),
     ('fail2', 'm7', '報告：\nギア比が上限', NG),
     ('pass', 'pass', '1.99 倍で\n目標に到達', END_EDGE),
@@ -229,7 +229,7 @@ def build_drawio(imgs):
          'exitX=0.5;exitY=1;entryX=0.5;entryY=1;html=1;',
          '', points=[(COL['gate'], LOOP_Y), (COL['m5'], LOOP_Y)])
     # 説明は線のラベルにせず、② の段の中へ右寄せで置く（段の境をまたぐと塗りの違う 2 段に背景が掛かる）
-    vertex('loop_lab', '閉ループ：修正指針に従って延長し再判定',
+    vertex('loop_lab', '閉ループ：修正方針に従って延長し再判定',
            f'text;align=right;verticalAlign=top;fontSize={CAP_FS};fontColor={NG};{text.replace("wrap", "nowrap")}', LOOP_LAB)
     ET.indent(mxfile)
     ET.ElementTree(mxfile).write(OUT_DRAWIO, encoding='utf-8', xml_declaration=False)
@@ -292,7 +292,7 @@ def build_preview(imgs, s=2.0, out=OUT_PREVIEW):
     ax.plot(xs[:3], ys[:3], color=NG, ls='--', lw=1.2)
     arr((xs[2], ys[2]), (xs[3], ys[3]), c=NG, lw=1.2, ls='--')
     lx, ly, lw_, lh = LOOP_LAB
-    ax.text(lx + lw_, ly + 2, '閉ループ：修正指針に従って延長し再判定', ha='right', va='top', fontsize=pt(CAP_FS), color=NG)
+    ax.text(lx + lw_, ly + 2, '閉ループ：修正方針に従って延長し再判定', ha='right', va='top', fontsize=pt(CAP_FS), color=NG)
     fig.savefig(out, facecolor='white')
     plt.close(fig)
     print(f'→ {out}')

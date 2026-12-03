@@ -169,11 +169,11 @@ def page3(S):
     # 修正指針は「この腕で何ができるか」の言い方にそろえる（11-30 夜、ユーザー「12枚目の例の言い方もそろえて」→「それぞれ作り直そう」。
     # スライドの作り方 §7）。全体図（SRC）はユーザーの手直しなので書き換えず、ここで字だけ上書きする
     p.copy_vertex(S, 'cap_fail1', c_gate - 2, cap_y, CW3 + 4, 3 * 30,
-                  value='棄却して修正指針<br>「この腕を 1.99 倍に<br>すれば届く」', fs=FS3)
+                  value='棄却して修正方針<br>「この腕を 1.99 倍に<br>すれば届く」', fs=FS3)
     p.image(S, 'img_m6', c_m6 + CW3 / 2, img_y, IMG_W3, IMG_H3)
     p.copy_vertex(S, 'cap_m6', c_m6 - 10, cap_y, CW3 + 20, 60, fs=FS3)
     # 右: ④ へ（段の外。灰色）
-    p.vertex('out_diag', '④ 診断と<br>修正指針へ', gray, c_out + (CW3 - BOX_W3) / 2, box_y, BOX_W3, BOX_H3)
+    p.vertex('out_diag', '④ 診断と<br>修正方針へ', gray, c_out + (CW3 - BOX_W3) / 2, box_y, BOX_W3, BOX_H3)
     p.edge('e_in_gate', flow, 'in_model', 'gate')
     p.edge('e_gate_m6', flow, 'gate', 'm6')
     p.edge('e_m6_out', flow, 'm6', 'out_diag')
