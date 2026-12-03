@@ -17,26 +17,34 @@
 #   68-2（記録）: best・学習したギア比・最後の 1 秒の各関節の角度（端 ±180° に近いか）・反実仮想「可動域をトルク↔書き戻し」の行（端に頼っていなければ ≈ 0 %）。
 #   予想（判定に使わない）: 68-0 a、68-1 a。
 #   停止条件: 床・台座・触れる前の ⛔⛔ が出たら、判定の前に再生して見る。
+# ⭐⭐ 12-04（Bug 128、ユーザー「門を付けて取り直す」「残る 2 本だけ旗を足す」）: 読み 66〜68 の荷物のキューは
+#   `+env_specs.init_self_contact_caps=true`（Bug 72 の門をカプセルで測る旗、既定は無効）を付けておらず、
+#   読み 67 の seed 1 が `11` を後ろへ 0.192 m 伸ばして台座の球に 12 cm 食い込み、その接触で肩を支え NaN を出した。
+#   ① 先頭に読み 67 の seed 1 の取り直し `e2e_a1v_reach_p20_fl_z08_lt_s2_vp_cg` を入れる（元の起動行＋旗の 1 つだけ。XML は元の arm171）。
+#   ② 読み 68 のまだ起動していない 2 本に旗を足す（名前は事前登録のまま）。走っている seed 0（_z06_lt_wr_vp）は旗なしのまま止めない。
+#   比べる相手（読み 66・67 の旗なしの run）ははみ出し 0・めり込み 0 mm なので、旗は実質の差にならない見込み。完走後に「離れた組」で確かめる。
+#   12-04 にこのキューを PID で止めて、この版を同じ名前で起動し直した（E1 のキューの待ちの条件が名前で見ているため）。
 set -u
 cd /userdir/StackelbergPPO
 Q=single_run/queue_1202_payload_wide.log
 log(){ echo "[$(date '+%m-%d %H:%M:%S')] $*" | tee -a $Q; }
 njobs(){ ps -eo comm,args | awk '$1=="choreonoid" && /choreonoid_train\.py/' | wc -l; }
-# 元:新しい run:XML:cfg
-XML=e2e_a1v_phys_arm171_wr180
-PLAN="e2e_a1v_reach_p20_fl_z06_lt_vp:e2e_a1v_reach_p20_fl_z06_lt_wr_vp
-e2e_a1v_reach_p10_fl_z06_lt_vp:e2e_a1v_reach_p10_fl_z06_lt_wr_vp
-e2e_a1v_reach_p20_fl_z06_lt_s2_vp:e2e_a1v_reach_p20_fl_z06_lt_wr_s2_vp"
-RUNS=$(echo "$PLAN" | cut -d: -f2 | tr '\n' ' ')
+# 元:新しい run:XML
+CG="+env_specs.init_self_contact_caps=true"
+PLAN="e2e_a1v_reach_p20_fl_z08_lt_s2_vp:e2e_a1v_reach_p20_fl_z08_lt_s2_vp_cg:e2e_a1v_phys_arm171
+e2e_a1v_reach_p20_fl_z06_lt_vp:e2e_a1v_reach_p20_fl_z06_lt_wr_vp:e2e_a1v_phys_arm171_wr180
+e2e_a1v_reach_p10_fl_z06_lt_vp:e2e_a1v_reach_p10_fl_z06_lt_wr_vp:e2e_a1v_phys_arm171_wr180
+e2e_a1v_reach_p20_fl_z06_lt_s2_vp:e2e_a1v_reach_p20_fl_z06_lt_wr_s2_vp:e2e_a1v_phys_arm171_wr180"
 
-launch(){ local SRC=$1 RUN=$2
+launch(){ local SRC=$1 RUN=$2 XML=$3
   if [ -d "single_run/$RUN/log" ]; then log "$RUN は既にある。飛ばす"; return 0; fi
   if [ ! -f "single_run/$SRC/.hydra/overrides.yaml" ] || [ ! -f "single_run/$SRC/launch_env.json" ]; then log "⛔ $SRC の overrides か launch_env が無い。飛ばす"; return 0; fi
   if [ ! -f "assets/mujoco_envs/$XML.xml" ]; then log "⛔⛔ $XML.xml が無い。飛ばす"; return 0; fi
   while [ "$(njobs)" -ge 2 ]; do sleep 15; done
   local ARGS ENVS SEED PID W
   grep -q '^- xml_name=e2e_a1v_phys_arm171$' single_run/$SRC/.hydra/overrides.yaml || { log "⛔⛔ $SRC の xml_name が想定外。飛ばす"; return 0; }
-  ARGS=$(sed -n 's/^- //p' single_run/$SRC/.hydra/overrides.yaml | sed "s/^xml_name=e2e_a1v_phys_arm171\$/xml_name=$XML/" | tr '\n' ' ')
+  ARGS=$(sed -n 's/^- //p' single_run/$SRC/.hydra/overrides.yaml | sed "s/^xml_name=e2e_a1v_phys_arm171\$/xml_name=$XML/" | grep -v '^+env_specs.init_self_contact_caps=' | tr '\n' ' ')
+  ARGS="$ARGS $CG"
   SEED=$(sed -n 's/^- seed=//p' single_run/$SRC/.hydra/overrides.yaml | head -1)
   ENVS=$(python3 -c "import json;print(' '.join(f'{k}={v}' for k,v in json.load(open('single_run/$SRC/launch_env.json')).items()))")
   local AV; AV=$(df -BG --output=avail . | tail -1 | tr -dc '0-9')
@@ -54,17 +62,19 @@ launch(){ local SRC=$1 RUN=$2
   p=$(grep -ao 'tick の前にトルクを絞って速度の上限を守る: [0-9]* 関節' "$W" single_run/$RUN/stdout.log 2>/dev/null | head -1)
   if [ -n "$p" ]; then log "✅ $RUN: $p"; else log "⛔⛔ $RUN: PRETICK の行が無い（ワーカー 0 のログ $W と stdout のどちらにも）"; fi
   grep -q "^- xml_name=$XML\$" single_run/$RUN/.hydra/overrides.yaml 2>/dev/null && log "✅ $RUN: xml_name=$XML" || log "⛔⛔ $RUN: overrides に xml_name=$XML が無い"
-  d=$(diff <(grep -v '^- xml_name=' single_run/$SRC/.hydra/overrides.yaml) <(grep -v '^- xml_name=' single_run/$RUN/.hydra/overrides.yaml) | wc -l)
-  [ "$d" -eq 0 ] && log "✅ $RUN: overrides は xml_name のほかは元（$SRC）と同じ" || log "⛔⛔ $RUN: overrides が xml_name のほかでも元と違う（diff $d 行）"
+  d=$(diff <(grep -v '^- xml_name=\|^- +env_specs.init_self_contact_caps=' single_run/$SRC/.hydra/overrides.yaml) <(grep -v '^- xml_name=\|^- +env_specs.init_self_contact_caps=' single_run/$RUN/.hydra/overrides.yaml) | wc -l)
+  [ "$d" -eq 0 ] && log "✅ $RUN: overrides は xml_name と門の旗のほかは元（$SRC）と同じ" || log "⛔⛔ $RUN: overrides が xml_name と門の旗のほかでも元と違う（diff $d 行）"
+  [ "$(grep -c -- '+env_specs.init_self_contact_caps=true' single_run/$RUN/.hydra/overrides.yaml 2>/dev/null)" = 1 ] && log "✅ $RUN: init_self_contact_caps=true が 1 つ" || log "⛔⛔ $RUN: init_self_contact_caps=true が無い・重複"
+  grep -q -- '+env_specs.init_self_contact=true' single_run/$RUN/.hydra/overrides.yaml && log "✅ $RUN: init_self_contact=true（門そのものが有効）" || log "⛔⛔ $RUN: init_self_contact=true が無い（旗だけでは門が働かない）"
   cmp -s single_run/$SRC/launch_env.json single_run/$RUN/launch_env.json && log "✅ $RUN: launch_env.json は元と同じ（CNOID_JOINT_LIMIT_TORQUE=1 を含む）" || log "⛔⛔ $RUN: launch_env.json が元と違う"
   p=$(grep -ao '可動域をトルクで掛ける: [0-9]* 関節' "$W" single_run/$RUN/stdout.log 2>/dev/null | head -1)
   if [ -n "$p" ]; then log "✅ $RUN: $p"; else log "⛔⛔ $RUN: 「可動域をトルクで掛ける」の行が無い（ワーカー 0 のログ $W と stdout のどちらにも）"; fi
   p=$(grep -c 'range="-180.0 180.0"' assets/mujoco_envs/$XML.xml)
-  if [ "${p:-0}" -eq 4 ]; then log "✅ $RUN: $XML.xml の 4 関節とも range ±180°（xml_robot が生成する XML でも 4 関節とも ±180° のままなのを 12-02 に確かめた）"; else log "⛔⛔ $RUN: $XML.xml の range ±180° が ${p:-0} 関節（期待 4）"; fi
+  if [ "$XML" = e2e_a1v_phys_arm171 ]; then log "✅ $RUN: XML は元と同じ $XML（読み 67 の取り直し）"; elif [ "${p:-0}" -eq 4 ]; then log "✅ $RUN: $XML.xml の 4 関節とも range ±180°（xml_robot が生成する XML でも 4 関節とも ±180° のままなのを 12-02 に確かめた）"; else log "⛔⛔ $RUN: $XML.xml の range ±180° が ${p:-0} 関節（期待 4）"; fi
   if grep -aq 'は読まれない' single_run/$RUN/stdout.log; then log "⛔⛔ $RUN: 起動行の robot の指定が読まれていない警告がある"; fi
   return 0; }
 
-log "=== 12-02 読み 66 を可動域 ±180° で取り直す（系譜 9-370、読み 68）HEAD=$(git rev-parse --short HEAD)。3 本。9-362 の seed のキューの起動が終わるのを待つ"
+log "=== 12-04 起動し直し（Bug 128）: 読み 67 の seed 1 を門の旗つきで取り直す 1 本 → 読み 68 の残り 2 本（旗つき）HEAD=$(git rev-parse --short HEAD)"
 git diff HEAD -- khrylib design_opt scripts/choreonoid_train.py > single_run/queue_1202_payload_wide.code.diff
 log "コードの未コミットの差分 $(wc -l < single_run/queue_1202_payload_wide.code.diff) 行を single_run/queue_1202_payload_wide.code.diff に残した（空ならコミット済み）"
 if ! pgrep -f "^bash scripts/watch_midrun.sh" > /dev/null; then
@@ -73,12 +83,11 @@ if ! pgrep -f "^bash scripts/watch_midrun.sh" > /dev/null; then
 else
   log "学習中の見張り watch_midrun.sh は既に動いている"
 fi
-RUNS="$RUNS" nohup setsid bash scripts/queue_postrun_replay.sh > /dev/null 2>&1 < /dev/null &
-log "完走後の自動再生 queue_postrun_replay.sh を起動（PID $!、3 本）"
-while pgrep -f "^bash scripts/queue_1202_nxagv_seeds.sh" > /dev/null; do sleep 60; done
-log "9-362 の seed のキュー（queue_1202_nxagv_seeds.sh）は起動を終えた。始める"
-while IFS=: read -r SRC RUN; do
+# 読み 68 の 3 本の自動再生は 12-02 に起動した 1 本（RUNS に 3 本）が受け持つ。ここでは読み 67 の取り直しの 1 本だけを足す
+RUNS="e2e_a1v_reach_p20_fl_z08_lt_s2_vp_cg" nohup setsid bash scripts/queue_postrun_replay.sh > /dev/null 2>&1 < /dev/null &
+log "完走後の自動再生 queue_postrun_replay.sh を起動（PID $!、読み 67 の取り直しの 1 本）"
+while IFS=: read -r SRC RUN X; do
   [ -n "$SRC" ] || continue
-  launch "$SRC" "$RUN" || break
+  launch "$SRC" "$RUN" "$X" || break
 done <<< "$PLAN"
-log "=== 3 本の起動が済んだ（または止まった）"
+log "=== 起動が済んだ（または止まった）"
