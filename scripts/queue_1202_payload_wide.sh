@@ -24,6 +24,7 @@
 #   ② 読み 68 のまだ起動していない 2 本に旗を足す（名前は事前登録のまま）。走っている seed 0（_z06_lt_wr_vp）は旗なしのまま止めない。
 #   比べる相手（読み 66・67 の旗なしの run）ははみ出し 0・めり込み 0 mm なので、旗は実質の差にならない見込み。完走後に「離れた組」で確かめる。
 #   12-04 にこのキューを PID で止めて、この版を同じ名前で起動し直した（E1 のキューの待ちの条件が名前で見ているため）。
+# ⭐ 12-04 03 時前: Bug 129 の押し 6 本の取り直し（queue_1204_nxagv_push_sub5.sh）を先に入れるため、PID で止めて起動し直した（ユーザー「いちばん先に」）。
 set -u
 cd /userdir/StackelbergPPO
 Q=single_run/queue_1202_payload_wide.log
@@ -74,7 +75,7 @@ launch(){ local SRC=$1 RUN=$2 XML=$3
   if grep -aq 'は読まれない' single_run/$RUN/stdout.log; then log "⛔⛔ $RUN: 起動行の robot の指定が読まれていない警告がある"; fi
   return 0; }
 
-log "=== 12-04 起動し直し（Bug 128）: 読み 67 の seed 1 を門の旗つきで取り直す 1 本 → 読み 68 の残り 2 本（旗つき）HEAD=$(git rev-parse --short HEAD)"
+log "=== 12-04 2 回目の起動し直し（Bug 129: 押し 6 本の取り直しを先に）。中身は 1 回目と同じ: 読み 67 の seed 1 を門の旗つきで取り直す 1 本 → 読み 68 の残り 2 本（旗つき）HEAD=$(git rev-parse --short HEAD)"
 git diff HEAD -- khrylib design_opt scripts/choreonoid_train.py > single_run/queue_1202_payload_wide.code.diff
 log "コードの未コミットの差分 $(wc -l < single_run/queue_1202_payload_wide.code.diff) 行を single_run/queue_1202_payload_wide.code.diff に残した（空ならコミット済み）"
 if ! pgrep -f "^bash scripts/watch_midrun.sh" > /dev/null; then
@@ -84,8 +85,17 @@ else
   log "学習中の見張り watch_midrun.sh は既に動いている"
 fi
 # 読み 68 の 3 本の自動再生は 12-02 に起動した 1 本（RUNS に 3 本）が受け持つ。ここでは読み 67 の取り直しの 1 本だけを足す
-RUNS="e2e_a1v_reach_p20_fl_z08_lt_s2_vp_cg" nohup setsid bash scripts/queue_postrun_replay.sh > /dev/null 2>&1 < /dev/null &
-log "完走後の自動再生 queue_postrun_replay.sh を起動（PID $!、読み 67 の取り直しの 1 本）"
+# ⭐ 12-04 の 2 回目の起動し直しでは、1 回目（01:32）に起動した再生が動いているので、二重に起動しない
+HAVE=""
+for RP in $(pgrep -f "^bash scripts/queue_postrun_replay.sh"); do tr '\0' '\n' < /proc/$RP/environ 2>/dev/null | grep -q "^RUNS=.*e2e_a1v_reach_p20_fl_z08_lt_s2_vp_cg" && HAVE=$RP; done
+if [ -n "$HAVE" ]; then log "完走後の自動再生は既に動いている（PID $HAVE、読み 67 の取り直しの 1 本）"
+else
+  RUNS="e2e_a1v_reach_p20_fl_z08_lt_s2_vp_cg" nohup setsid bash scripts/queue_postrun_replay.sh > /dev/null 2>&1 < /dev/null &
+  log "完走後の自動再生 queue_postrun_replay.sh を起動（PID $!、読み 67 の取り直しの 1 本）"
+fi
+# ⭐ 12-04（Bug 129、ユーザー「いちばん先に」）: 9-362 の押し 6 本を刻み 0.002 s で取り直すキューが起動を終えるまで待つ
+while pgrep -f "^bash scripts/queue_1204_nxagv_push_sub5.sh" > /dev/null; do sleep 60; done
+log "queue_1204_nxagv_push_sub5.sh は起動を終えた。始める"
 while IFS=: read -r SRC RUN X; do
   [ -n "$SRC" ] || continue
   launch "$SRC" "$RUN" "$X" || break
