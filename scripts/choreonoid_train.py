@@ -42,7 +42,13 @@ PHYSICS_ENV = ('CNOID_SELF_COLLISION', 'CNOID_CULLING_DEPTH', 'CNOID_CTRL_CLIP',
                'CNOID_JOINT_MAX_VEL_PRETICK', 'CNOID_CAPSULE_INERTIA_ROT',   # ⭐ 11-16 Bug 106・107（系譜 9-350）: 速度の上限の掛け方とカプセルの慣性の向き
                'CNOID_CUBE_SPRING_K', 'CNOID_CUBE_SPRING_AXIS',   # ⭐ 11-19 系譜 9-354: 箱を引き戻すばねとその向き（無いとばね無しで再生する）
                'CNOID_PIPE_WALL', 'CNOID_PIPE_RHO',   # ⭐ 11-27 系譜 9-362: カプセルの密度をいまの半径から薄肉パイプで計算する（無いと XML の固定の密度で再生する）
-               'CNOID_JOINT_MAX_VEL_GEAR_REF')   # ⭐ 11-28 系譜 9-367: 速度の上限を減速比に反比例（無いと全関節 3.1416 で再生する）
+               'CNOID_JOINT_MAX_VEL_GEAR_REF',   # ⭐ 11-28 系譜 9-367: 速度の上限を減速比に反比例（無いと全関節 3.1416 で再生する）
+               'CNOID_SELF_CONTACT_CAPS')   # ⭐ 12-04 Bug 128: 自分のリンクどうしの初期接触の門を本当のカプセルで測る（下で既定 1）
+# ⭐ 12-04 Bug 128（ユーザー「旗を既定で有効にする」）: Bug 72 の直し `init_self_contact_caps` は既定が無効で、
+#   旗を写し忘れた荷物のキューで穴が開き直した。学習の起動では既定で有効にし、launch_env.json に残す。
+#   ⭐ 過去の run の launch_env には無いので、再生は今までどおり無効のまま（学習時と同じ環境）。
+#   ⚠️ 門そのものは `init_self_contact=true` のときだけ働く（そちらの既定は変えていない）。止めるときは CNOID_SELF_CONTACT_CAPS=0
+os.environ.setdefault('CNOID_SELF_CONTACT_CAPS', '1')
 _rd = next((a.split('=', 1)[1] for a in sys.argv if a.startswith('hydra.run.dir=')), None)
 if _rd:
     import json

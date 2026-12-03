@@ -538,7 +538,9 @@ class PusherEnv(MujocoEnv, utils.EzPickle):
         # ⭐ Bug 72（2026-10-20）: `init_self_contact_caps=true` で**本当のカプセル**（XML の `fromto`。
         #   関節の後ろへのはみ出し `ext_start` を含む）で測る。⛔ ボーンだけだと、dist の `11` が後ろへ 0.19 m
         #   伸びて台座の球に 13 cm 食い込んだ形を通した（3 本が届かない・押せない）。既定は無効（既存の run と同じ環境）
-        use_caps = self.env_specs.get('init_self_contact_caps', False)
+        #   ⭐ 12-04 Bug 128: 旗が無ければ環境変数 CNOID_SELF_CONTACT_CAPS を見る（choreonoid_train.py が既定 1 にして
+        #   launch_env.json に残す。過去の run の再生には無いので無効のまま）
+        use_caps = self.env_specs.get('init_self_contact_caps', os.environ.get('CNOID_SELF_CONTACT_CAPS') == '1')
         segs, radii, parents = [], [], []
         for body in bodies:
             p = self._body_xpos.get(body.name)
