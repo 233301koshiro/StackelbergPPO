@@ -37,10 +37,16 @@ STAGE3_CROP = dict(left=0.5968383, right=0.19405292)
 # 図形で組んだ図の縦の範囲（EMU）
 DIAGRAMS = {
     # g409ccd5bbe6_0_78（リード文）の下端 〜 yb_f11_note（下の注記）の上端
-    's13.png': ('diagnosis_layers.png', 748025 + 0.1666 * 3000000, 4450000),
+    # 12-04: 箱の文が下へ伸びたので、下端をページ番号（y 4917240）の上まで下げた（下の注記の図形は今の 13 枚目に無い）
+    's13.png': ('diagnosis_layers.png', 748025 + 0.1666 * 3000000, 4900000),
     # yb_req_c（リード文）の下端 〜 ページ番号の上
-    's15.png': ('eval_items.png', 777240 + 0.1524 * 3000000, 4890000),
+    # 12-04: 結果② の箱が y ≈ 5.0e6 まで伸びたので、下端をそこまで下げ、右下のページ番号は白で消す（PAGE_NO）
+    's15.png': ('eval_items.png', 777240 + 0.1524 * 3000000, 5040000),
 }
+
+
+# ページ番号の図形（右下、x 8532810〜・y 4917240〜 EMU）。切り出す範囲に入るときは白で消す
+PAGE_NO = (8532810, 4917240)
 
 
 def trim(im: Image.Image) -> Image.Image:
@@ -65,6 +71,8 @@ def main():
     for name, (dst, top, bottom) in DIAGRAMS.items():
         im = Image.open(src / name).convert('RGB')
         k = im.height / SLIDE_H_EMU
+        if bottom > PAGE_NO[1]:
+            im.paste((255, 255, 255), (round(PAGE_NO[0] * k), round(PAGE_NO[1] * k), im.width, im.height))
         im = trim(im.crop((0, round(top * k), im.width, round(bottom * k))))
         im.save(OUT / dst, optimize=True)
         print(f'{name} → {dst}  {im.width}×{im.height}')
