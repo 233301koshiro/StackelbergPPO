@@ -156,6 +156,9 @@ def main():
         elif head == '参考文献':
             tex_body.append(r'\newpage\chapter*{参考文献}\addcontentsline{toc}{chapter}{参考文献}'
                             + '\n' + refs_to_latex(body))
+        elif head.startswith('付録'):
+            # 修論と同じ目次にした版（修論構成版_予備審査資料.md、2026-12-04）の付録A・D。修論と同じく番号を振らない
+            tex_body.append(r'\newpage' + '\n' + T.md_to_latex_body(f'# {head}\n{body}', unnumbered=True))
         else:
             # `# 1 序論` の「1」は LaTeX が振るので落とす（落とさないと「1 1 序論」と印字される）
             title = re.sub(r'^\d+\s+', '', head)
