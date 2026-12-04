@@ -76,7 +76,9 @@ launch(){ local SRC=$1 RUN=$2 DY=$3
 log "=== 11-27 夜 箱を軸の外へ（系譜 9-363、読み 64）HEAD=$(git rev-parse --short HEAD)。8 本。9-361・9-362 のキューの起動が終わるのを待つ"
 git diff HEAD -- khrylib design_opt scripts/choreonoid_train.py > single_run/queue_1127d_box_offaxis.code.diff
 log "コードの未コミットの差分 $(wc -l < single_run/queue_1127d_box_offaxis.code.diff) 行を single_run/queue_1127d_box_offaxis.code.diff に残した（空ならコミット済み）"
-while pgrep -f "^bash scripts/queue_1127_armature_gear.sh" > /dev/null || pgrep -f "^bash scripts/queue_1127e_vertical_payload.sh" > /dev/null || pgrep -f "^bash scripts/queue_1127b_scaled_range.sh" > /dev/null || pgrep -f "^bash scripts/queue_1202_payload_z08.sh" > /dev/null || pgrep -f "^bash scripts/queue_1202_nxagv_seeds.sh" > /dev/null || pgrep -f "^bash scripts/queue_1202_payload_wide.sh" > /dev/null; do sleep 60; done
+# ⭐ 12-04 昼（ユーザー「あやういならなおそうよ」）: 押し 6 本の取り直し queue_1204_nxagv_push_sub5.sh も待つ。
+#   これまでは荷物のキュー（queue_1202_payload_wide.sh）がそれを待つことに頼っていて、荷物のキューが先に終わると押しの取り直しと枠を取り合えた。PID で止めて同じ名前で起動し直した。
+while pgrep -f "^bash scripts/queue_1127_armature_gear.sh" > /dev/null || pgrep -f "^bash scripts/queue_1127e_vertical_payload.sh" > /dev/null || pgrep -f "^bash scripts/queue_1127b_scaled_range.sh" > /dev/null || pgrep -f "^bash scripts/queue_1202_payload_z08.sh" > /dev/null || pgrep -f "^bash scripts/queue_1202_nxagv_seeds.sh" > /dev/null || pgrep -f "^bash scripts/queue_1202_payload_wide.sh" > /dev/null || pgrep -f "^bash scripts/queue_1204_nxagv_push_sub5.sh" > /dev/null; do sleep 60; done
 log "9-361・9-362 のキューは起動を終えた。枠が空くたびに始める"
 if ! pgrep -f "^bash scripts/watch_midrun.sh" > /dev/null; then
   nohup setsid bash scripts/watch_midrun.sh > /dev/null 2>&1 < /dev/null &

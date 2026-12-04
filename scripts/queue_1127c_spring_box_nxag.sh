@@ -94,7 +94,8 @@ log "=== 11-27 ばねの箱を直した設計空間で（系譜 9-354、読み 6
 git diff HEAD -- khrylib design_opt scripts/choreonoid_train.py > single_run/queue_1127c_spring_box_nxag.code.diff
 log "コードの未コミットの差分 $(wc -l < single_run/queue_1127c_spring_box_nxag.code.diff) 行を single_run/queue_1127c_spring_box_nxag.code.diff に残した（空ならコミット済み）"
 # ⭐ 12-01 夜（ユーザー「seed をばねの箱の前に」）: 9-362 の seed 1・2 の 8 本（queue_1202_nxagv_seeds.sh）が起動を終えるまでも待つ。このキューはまだ起動していなかった
-while pgrep -f "^bash scripts/queue_1127_armature_gear.sh" > /dev/null || pgrep -f "^bash scripts/queue_1127b_scaled_range.sh" > /dev/null || pgrep -f "^bash scripts/queue_1202_nxagv_seeds.sh" > /dev/null; do sleep 60; done
+# ⭐ 12-04 昼（ユーザー「あやういならなおそうよ」）: 後から入れたキュー（読み 67・68 の荷物、押し 6 本の取り直し）も待つ。E1（queue_1127d）はこのキューを起動する側なので待たない。
+while pgrep -f "^bash scripts/queue_1127_armature_gear.sh" > /dev/null || pgrep -f "^bash scripts/queue_1127b_scaled_range.sh" > /dev/null || pgrep -f "^bash scripts/queue_1202_nxagv_seeds.sh" > /dev/null || pgrep -f "^bash scripts/queue_1202_payload_z08.sh" > /dev/null || pgrep -f "^bash scripts/queue_1202_payload_wide.sh" > /dev/null || pgrep -f "^bash scripts/queue_1204_nxagv_push_sub5.sh" > /dev/null; do sleep 60; done
 log "9-361・9-362 のキューは起動を終えた。枠が空くたびに始める"
 if ! pgrep -f "^bash scripts/watch_midrun.sh" > /dev/null; then
   nohup setsid bash scripts/watch_midrun.sh > /dev/null 2>&1 < /dev/null &
