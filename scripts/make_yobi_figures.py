@@ -21,6 +21,9 @@
     ranking_bands.png      結果②（19 枚目）の右: 中腕と長腕の 3 シードの帯（修論 図 4.4 を字を大きくして描き直した。2026-11-30）
     freeze_bands.png       前提の枚（結果①の前）の右: 押し・中腕の形も最適化 対 形を凍結の 3 シードの帯（修論 fig_r1r2_dots の (a) を字を大きくして描き直した。2026-11-30）
     task_motion.png        実験の設定（前提の枚の前）: 中腕が学習した到達と押しの動きを上から（再生の軌跡。2026-12-01）
+    arm3_forms.png         実験の設定の 2 枚目（腕と評価の組み合わせ）の左: 短腕・中腕・長腕を上から、目標と箱の線つき（2026-12-07、外部レビュー「短腕・中腕長腕が結果の枚で突然出る」）
+
+    python3 scripts/make_yobi_figures.py arm3_forms   # 関数の名前を渡すと、その図だけを作る（ほかの図を描き直さない）
     payload_side.png       結果①の 2 枚目（19 枚目）の右: 縦型の腕を横から見た図。第1層の静力学が選んだ姿勢と肩のトルク 164 N·m（目標 z 0.8、12-02）、先端の荷物 20 kg（2026-11-30）
     advice_short.png / advice_199.png  結果③（19 枚目）の左の 3 段の箱の横に置く、短腕と 1.99 倍の腕を真上から見た図（2026-11-19、ユーザー「全体図を小さく乗せても修正指針をやっている状況が読みにくい」）。
                            実測の姿勢（先端が ★ に最も近づいた瞬間。系譜 9-279 の tripo_pj_short_phys_cg と tripo_pjr199_phys）で、描き方は make_slide_flow.py の top_view をそのまま使う
@@ -504,6 +507,21 @@ def _draw_forms(forms, groups, name, gap_after=None, figsize=(8.6, 4.6), FS=22, 
     save(fig, name)
 
 
+def arm3_forms():
+    """実験の設定の 2 枚目（腕と評価の組み合わせ）の左: 短腕・中腕・長腕を上から（2026-12-07）。
+
+    行の高さをスライドの表の行にそろえるので、名前は短く（倍率は表の側で言う）。目標と箱の線を残し、短腕が届かないのを見せる。
+    描き方は ranking_forms と同じ（学習が読んだ XML `*_phys_arm171`）。
+    """
+    _draw_forms([('短腕', 'short'), ('中腕', 'mid'), ('長腕', 'long')], [], 'arm3_forms.png',
+                figsize=(8.0, 3.6), FS=26, X_VAL=1.56, xlim=(-0.75, 2.2), axis=False)   # 目盛りは外す（行の高さを表の行にそろえる）
+    # 周りの白い余白を落とす（スライドの枠に貼ったとき、行の間隔をできるだけ広く取る）
+    im = Image.open(OUT / 'arm3_forms.png').convert('RGB')
+    ys, xs = np.where(np.asarray(im).min(axis=2) < 235)
+    pad = 12
+    im.crop((max(xs.min() - pad, 0), max(ys.min() - pad, 0), min(xs.max() + pad, im.width), min(ys.max() + pad, im.height))).save(OUT / 'arm3_forms.png')
+
+
 def pair_forms():
     """結果③（20 枚目）の左: 総リーチが同じで長さの配分だけが逆の 2 つの形（2026-11-30、ユーザー「字が多い。一番言いたいことだけ」）。
 
@@ -654,6 +672,11 @@ def payload_side():
 
 if __name__ == '__main__':
     OUT.mkdir(parents=True, exist_ok=True)
+    import sys
+    if sys.argv[1:]:                     # 名前を渡したら、その図だけ（2026-12-07）
+        for name in sys.argv[1:]:
+            globals()[name]()
+        sys.exit(0)
     crops()
     alloc_pair()
     eval_questions()
@@ -667,3 +690,4 @@ if __name__ == '__main__':
     freeze_bands()
     payload_side()
     task_motion()
+    arm3_forms()
