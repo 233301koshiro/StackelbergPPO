@@ -74,8 +74,11 @@ launch(){ local SRC=$1 RUN=$2
     && log "✅ $RUN: overrides に exec_reward_scale=0.2・ctrl_cost_coeff=1.0" || log "⛔⛔ $RUN: overrides に報酬のそろえ（exec_reward_scale=0.2・ctrl_cost_coeff=1.0）が無い"
   local np; np=$(grep -ac '^\[pipe\]' "$W" 2>/dev/null)
   [ "${np:-0}" -ge 3 ] && log "✅ $RUN: [pipe] の行 ${np} 本（ワーカー 0）" || log "⛔⛔ $RUN: ワーカー 0 のログに [pipe] の行が無い"
-  local vg; vg=$(grep -aoh '速度の上限を減速比に反比例させる[^）]*）: [0-9]* 関節 \[[^]]*\]' "$W" single_run/$RUN/stdout.log 2>/dev/null | head -1)
-  [ -n "$vg" ] && log "✅ $RUN: $vg" || log "⛔⛔ $RUN: 「速度の上限を減速比に反比例させる」の行が無い"
+  # 12-06: 起動 60 s ではこの行がまだ stdout.log に出ておらず、6 本とも誤報になった（後で 6 本とも行はあった）。最大 5 分待つ
+  local vg="" k; for k in 1 2 3 4 5 6 7 8 9 10; do
+    vg=$(grep -aoh '速度の上限を減速比に反比例させる[^）]*）: [0-9]* 関節 \[[^]]*\]' "$W" single_run/$RUN/stdout.log 2>/dev/null | head -1)
+    [ -n "$vg" ] && break; sleep 30; done
+  [ -n "$vg" ] && log "✅ $RUN: $vg" || log "⛔⛔ $RUN: 「速度の上限を減速比に反比例させる」の行が 5 分待っても無い"
   return 0; }
 
 if [ "$DRY" = 1 ]; then

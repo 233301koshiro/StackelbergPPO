@@ -78,7 +78,8 @@ launch(){ local SRC=$1 RUN=$2 XML=$3
   grep -q '^ *ext_start:' design_opt/cfg/$C1.yml 2>/dev/null && log "⛔⛔ $RUN: $C1.yml に ext_start が残っている" || log "✅ $RUN: $C1.yml に ext_start が無い（後方延長は 0 で固定）"
   [ "$(grep -c -- '+env_specs.init_self_contact_caps=true' single_run/$RUN/.hydra/overrides.yaml 2>/dev/null)" = 1 ] && log "✅ $RUN: init_self_contact_caps=true が 1 つ" || log "⛔⛔ $RUN: init_self_contact_caps=true が無い・重複"
   grep -q -- '+env_specs.init_self_contact=true' single_run/$RUN/.hydra/overrides.yaml && log "✅ $RUN: init_self_contact=true（門そのものが有効）" || log "⛔⛔ $RUN: init_self_contact=true が無い（旗だけでは門が働かない）"
-  cmp -s single_run/$SRC/launch_env.json single_run/$RUN/launch_env.json && log "✅ $RUN: launch_env.json は元と同じ（CNOID_JOINT_LIMIT_TORQUE=1 を含む）" || log "⛔⛔ $RUN: launch_env.json が元と違う"
+  # 12-06: 門の旗 CNOID_SELF_CONTACT_CAPS=1（Bug 128）は学習の既定で付くので、それだけの差は意図どおり。4 本とも誤報になった
+  python3 -c "import json,sys;l=lambda f:{k:v for k,v in json.load(open(f)).items() if k!='CNOID_SELF_CONTACT_CAPS'};sys.exit(l(sys.argv[1])!=l(sys.argv[2]))" single_run/$SRC/launch_env.json single_run/$RUN/launch_env.json && log "✅ $RUN: launch_env.json は元と同じ（CNOID_JOINT_LIMIT_TORQUE=1 を含む）" || log "⛔⛔ $RUN: launch_env.json が元と違う"
   p=$(grep -ao '可動域をトルクで掛ける: [0-9]* 関節' "$W" single_run/$RUN/stdout.log 2>/dev/null | head -1)
   if [ -n "$p" ]; then log "✅ $RUN: $p"; else log "⛔⛔ $RUN: 「可動域をトルクで掛ける」の行が無い（ワーカー 0 のログ $W と stdout のどちらにも）"; fi
   p=$(grep -c 'range="-180.0 180.0"' assets/mujoco_envs/$XML.xml)
