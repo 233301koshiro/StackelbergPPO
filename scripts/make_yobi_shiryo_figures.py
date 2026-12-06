@@ -20,6 +20,13 @@
 使い方:
     python3 scripts/make_yobi_shiryo_figures.py <s13.png と s15.png のディレクトリ>
     → docs/研究応用/執筆/使えそうな画像データ/予備審査資料/{sysflow_stage3,diagnosis_layers,eval_items}.png
+
+2026-12-07: デッキ「予備審査_秋田_最終」から修論構成版の資料を作り直したときの切り出し（--final）。
+図形で組んだ図（全体の流れ・診断の三層・評価項目）と、画像が元のファイルに無い図（目的の図・タスクの 2 場面・
+Stackelberg PPO の位相の図〔原論文 [5] の図〕）を、枚の画像（WIDTH2000_PX、s05・s08・s11・s12・s14・s15.png）から
+インチの座標（スライドは 10 × 5.625 in）で切る。リード文・題・下の段の帯・ページ番号は入れない。
+    python3 scripts/make_yobi_shiryo_figures.py --final <s05〜s15.png のディレクトリ>
+    → 予備審査資料/*_1207.png
 """
 import sys
 from pathlib import Path
@@ -49,6 +56,28 @@ DIAGRAMS = {
 PAGE_NO = (8532810, 4917240)
 
 
+# --final（2026-12-07、予備審査_秋田_最終）: 枚の画像 → (出力, 左, 上, 右, 下〔in〕, 白で消す矩形〔in〕のリスト)
+FINAL = {
+    's05.png': ('aim_1207.png', 0.3, 2.7, 9.95, 5.5, [(9.6, 5.35, 10.0, 5.625)]),    # 目的: 手描き → 提案システム → モデル
+    's08.png': ('sysflow_1207.png', 0.0, 1.45, 10.0, 5.4, []),                        # システムフロー（④ から ② へ戻る線まで）
+    's11.png': ('sppo_phase_1207.png', 6.0, 3.0, 9.95, 4.5, []),                      # 原論文 [5] の設計と制御の位相の図
+    's12.png': ('diagnosis_layers_1207.png', 0.0, 1.35, 10.0, 5.05, []),              # 診断の三層（下の段の帯は入れない）
+    's14.png': ('eval_items_1207.png', 0.0, 1.35, 10.0, 5.5, [(9.6, 5.35, 10.0, 5.625)]),  # 評価項目と結果の対応
+    's15.png': ('task_scenes_1207.png', 0.1, 1.6, 9.9, 3.85, []),                     # 到達と押しの場面
+}
+
+
+def final(src: Path):
+    for name, (dst, l, t, r, b, wipes) in FINAL.items():
+        im = Image.open(src / name).convert('RGB')
+        k = im.width / 10.0
+        for wl, wt, wr, wb in wipes:
+            im.paste((255, 255, 255), (round(wl * k), round(wt * k), round(wr * k), round(wb * k)))
+        im = trim(im.crop((round(l * k), round(t * k), round(r * k), round(b * k))))
+        im.save(OUT / dst, optimize=True)
+        print(f'{name} → {dst}  {im.width}×{im.height}')
+
+
 def trim(im: Image.Image) -> Image.Image:
     diff = ImageChops.difference(im, Image.new('RGB', im.size, 'white'))
     box = ImageChops.add(diff, diff, 2.0, -20).getbbox()
@@ -59,6 +88,9 @@ def trim(im: Image.Image) -> Image.Image:
 
 
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == '--final':
+        OUT.mkdir(parents=True, exist_ok=True)
+        return final(Path(sys.argv[2]))
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     src = Path(sys.argv[1])
