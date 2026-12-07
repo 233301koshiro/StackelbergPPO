@@ -600,12 +600,23 @@ def _resolve(o, r=None):
     return full
 
 
+def _effective_launch_env(r, o=None):
+    """比べるための launch_env。⭐ 12-08: 起動行に `init_self_contact_caps` の旗があれば、環境変数
+    CNOID_SELF_CONTACT_CAPS は効かない（pusher.py の門は旗を先に見る。Bug 128）ので外す。
+    E1（`queue_1127d`）は 8 本とも旗があり、12-04 より前の seed 0 だけ環境変数が無かった → 同じ条件なのに ⛔ を出していた"""
+    le = dict(_launch_env(r) or {})
+    o = _raw_overrides(r) if o is None else o
+    if o and 'env_specs.init_self_contact_caps' in o:
+        le.pop('CNOID_SELF_CONTACT_CAPS', None)
+    return le
+
+
 def _overrides(r):
     o = _raw_overrides(r)
     if o is None:
         return None
     full = _resolve(o, r)
-    full['launch_env'] = str(sorted((_launch_env(r) or {}).items()))
+    full['launch_env'] = str(sorted(_effective_launch_env(r, o).items()))
     return full
 
 
@@ -618,7 +629,7 @@ def diff_runs(a, b, allowed):
     skip = {k.split('.', 1)[1] for k in allowed if k.startswith('launch_env.')} if allowed != 'TASK' else set()
     if skip:
         for o_, r_ in ((oa, a), (ob, b)):
-            o_['launch_env'] = str(sorted((k, v) for k, v in (_launch_env(r_) or {}).items() if k not in skip))
+            o_['launch_env'] = str(sorted((k, v) for k, v in _effective_launch_env(r_).items() if k not in skip))
     keys = COMMON if allowed == 'TASK' else (set(oa) | set(ob)) - IGNORE - set(allowed)
     out = []
     for k in sorted(keys):
