@@ -793,6 +793,12 @@ def reproduce():
         #   ふつうの跳ね返り（blk3d の話 2・5、比 0.73。衝突の step で速さが一度落ちて戻る）は ✅
         ('Bug 70 のエネルギーが増える跳ね返り（g10 の話 3）を ⛔', _inv_item('hockey_bank9_phys_g10', '触れる前') is False),
         ('ふつうの跳ね返り（blk3d の話 2・5）は ✅', _inv_item('hockey_bank9_phys_g10_blk3d', '触れる前') is True),
+        # ⭐ 12-08（Bug 129）: 触れた後の弾き飛び。長腕 seed 2 の話 3（47 m/s、腕 7.4 m/s）と E1 の先端重 seed 1（10.9 m/s）は ⛔、
+        #   箱が 5〜6 m/s で 8 m 滑る縦型の押しと、ばねで箱が加速するばねの箱は ✅
+        ('Bug 129 の跳び（tripo_pjp_long_phys_s3_vp_nxagv）を ⛔', _inv_item('tripo_pjp_long_phys_s3_vp_nxagv', '跳び') is False),
+        ('E1 の先端重 seed 1 の跳び（10.9 m/s）を ⛔', _inv_item('tripo_pjdp_dist_phys_bx_y30_s2', '跳び') is False),
+        ('縦型の押し（箱 5.6 m/s）は跳び ✅', _inv_item('e2e_a1v_pusher_phys_s2_ws_vp_agv', '跳び') is True),
+        ('ばねの箱（腕から離れて加速）は跳び ✅', _inv_item('e2e_a1v_spring900_s2_ws_cw1', '跳び') is True),
         # ⭐ 10-23（9-283 ③ の E）: ⚠️ だけの run を ✅ にしない。実在の物理の完走 run で当たっていたのは dist の門の取り直し seed0 の 1 本（報酬の桁）
         ('⚠️ だけなら最後の行は ✅ にならない', _verdict(0, 1).startswith('⚠️') and _verdict(0, 0).startswith('✅')),
         ('⚠️ だけの run（tripo_pjd_dist_phys_cg の報酬の桁）を ✅ にしない',

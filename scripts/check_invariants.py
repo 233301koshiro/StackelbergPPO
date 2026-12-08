@@ -16,6 +16,7 @@
 | 壁（ホッケー: パック・腕の先端が側壁の内面を越える） | Bug 39・9-93 |
 | 有限（軌跡の位置に NaN・inf が無い。NaN は比較が偽になり、床・壁の検査を黙って素通りする） | Bug 68（hockey_bank9_phys） |
 | 置いた瞬間に静的な箱（板・壁）に重ならない | Bug 69（初期姿勢の探索が板を見ず、重なった話が発散した） |
+| 跳び（箱が加速した step で 10 m/s を超え、腕のどの点より 1.5 倍以上速い。2026-12-08） | Bug 129（細い先端が箱に深く入り、箱が逆向きへ飛ぶ） |
 
 `check_before_conclusion.py` の「不変条件」が `run(r)` を呼ぶ。返り値は (ok, 文) の列で、ok は True／None（⚠️）／False（⛔）。
 """
@@ -131,6 +132,42 @@ def _touch(d, xml):
     return True, '対象は腕に触れてから動き出し、途中で腕から離れて加速しない'
 
 
+KICK_V = 10.0       # 跳び: 箱の 1 記録 step の速さの下限 [m/s]（読み 69 の停止条件と同じ）
+KICK_RATIO = 1.5    # 跳び: 腕のどの点の速さよりこの倍率以上速ければ、打撃では説明できない（反発係数 0.15）
+
+
+def _kick(d, xml):
+    """⭐ 2026-12-08（Bug 129）: 触れた後の弾き飛び。「触れる前」は腕が離れているかしか見ないので、
+    腕に深く入った箱が逆向きへ飛ぶ型（Bug 129: 47 m/s・29 m/s、E1 の先端重 seed 1: 10.9 m/s）を素通りした。
+    箱が加速した記録 step で、箱の速さが KICK_V を超え、かつ前後 2 step の腕の点（関節・骨の端・中点）の最大の速さの
+    KICK_RATIO 倍を超えたら ⛔。⚠️ 低い速さの逆向きの跳び（E1 の話 0、4.3 m/s）は拾えない。
+    比だけで判定しないのは、ばねの箱（腕が離れても箱がばねで加速する）とホッケーの壁の跳ね返りで比が 2〜13 になるため"""
+    _, half, _ = cube_half(xml)
+    if half is None:
+        return True, '対象が無い'
+    out = []
+    for e in range(len(d['ep_cubes'])):
+        c = np.asarray(d['ep_cubes'][e], float)
+        if len(c) < 3 or np.abs(c[:, 0]).max() > 50:
+            continue
+        xp, xm, bo, _ = _caps(d, e)
+        bo[0] = 0
+        ends = xp + np.einsum('tlij,lj->tli', xm, bo)
+        pts = np.concatenate([xp, ends, (xp + ends) / 2], axis=1)
+        va = np.linalg.norm(np.diff(pts, axis=0), axis=2).max(1) / DT
+        vb = np.linalg.norm(np.diff(c[:, :2], axis=0), axis=1) / DT
+        for k in np.nonzero(vb > KICK_V)[0]:
+            if k > 0 and vb[k] - vb[k - 1] < JUMP_V:
+                continue
+            arm = float(va[max(0, k - 2):k + 2].max())
+            if vb[k] > KICK_RATIO * arm:
+                out.append((e + 1, int(k), round(float(vb[k]), 1), round(arm, 1)))
+    if out:
+        return False, (f'⛔ 箱が腕より速く跳んだ: (話, step, 箱 m/s, 腕の点の最大 m/s) {out[:3]}'
+                       f'{f" ほか {len(out) - 3} 件" if len(out) > 3 else ""}（Bug 129 型。深い接触の押し戻し）')
+    return True, f'箱が {KICK_V:.0f} m/s を超えて腕の {KICK_RATIO} 倍より速く跳ぶ step は無い'
+
+
 def _finite(d):
     bad = []
     for e in range(len(d['ep_xpos'])):
@@ -225,6 +262,7 @@ def run(r, trace=None):
         return out + [('軌跡', None, '⚠️ 古い形式の軌跡（話ごとの記録が無い）')]
     xml = yaml.safe_load(open(ROOT / 'single_run' / r / '.hydra' / 'config.yaml'))['xml_name']
     for name, fn in (('有限', lambda: _finite(d)), ('制御入力', lambda: _ctrl(r, d)), ('触れる前', lambda: _touch(d, xml)),
+                     ('跳び', lambda: _kick(d, xml)),
                      ('置いた瞬間の箱', lambda: _spawn_static(d, xml)),
                      ('床', lambda: _floor(d)), ('壁', lambda: _walls(d, xml))):
         try:
