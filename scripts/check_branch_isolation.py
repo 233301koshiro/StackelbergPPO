@@ -56,12 +56,14 @@ MAIN_OK_RUNS = {
                                   'e2e_a1v_reach_p10_fl_z08_lt_vp', 'e2e_a1v_reach_p20_fl_z08_lt_vp', 'e2e_a1v_reach_p20_fl_z08_lt_s2_vp',
                                   'e2e_a1v_reach_p10_fl_z06_lt_wr_vp', 'e2e_a1v_reach_p20_fl_z06_lt_wr_vp', 'e2e_a1v_reach_p20_fl_z06_lt_wr_s2_vp',
                                   'e2e_a1v_reach_p20_fl_z08_lt_s2_vp_nx', 'e2e_a1v_reach_p10_fl_z06_lt_wr_vp_nx',
-                                  'e2e_a1v_reach_p20_fl_z06_lt_wr_vp_nx', 'e2e_a1v_reach_p20_fl_z06_lt_wr_s2_vp_nx'},
+                                  'e2e_a1v_reach_p20_fl_z06_lt_wr_vp_nx', 'e2e_a1v_reach_p20_fl_z06_lt_wr_s2_vp_nx'}
+                                 | {f'e2e_a1v_reach_p{m}_fl_z08_lt{s}_vp_nx{f}' for m in (10, 15) for s in ('', '_s2') for f in ('', '_fz')},
                                  '縦型の荷物の答え合わせ（系譜 9-370 読み 66、queue_1129_payload20.sh）は、可動域の書き戻しが荷重を受けないよう'
                                  '腕の main の run で可動域をトルクで掛けると 11-29 夜にユーザーが決めた。cfg の _pay10_fixlen は 9-366 の書き戻しの run と'
                                  '共用なので run 名で許す（12-01）。目標 z 0.8 の確かめ直しの 3 本（読み 67、queue_1202_payload_z08.sh）と、'
                                  '可動域 ±180° の取り直しの 3 本（読み 68、queue_1202_payload_wide.sh）も同じ理由（12-02）。'
-                                 '後方延長を外した cfg（*_fixlen_nx）で取り直す _nx の 4 本（読み 67 の seed 1・読み 68 の 3 本）も同じ理由（12-04）'),
+                                 '後方延長を外した cfg（*_fixlen_nx）で取り直す _nx の 4 本（読み 67 の seed 1・読み 68 の 3 本）も同じ理由（12-04）'
+                                 '。荷物の 3 段（系譜 9-373 の読み 70、queue_1209_payload_tiers.sh）の 8 本は読み 67 の seed 1 の _nx の起動行を継ぐので同じ理由（12-09）'),
 }
 RA_HOOK_WORDS = ('軸6', 'ra15', 'RobotAssembler', 'robot_assembler')
 
