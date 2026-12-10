@@ -217,6 +217,7 @@
 `auto_launch_next_transfer.sh` `auto_launch_queue2.sh` `auto_launch_v2b_reach.sh`
 `auto_launch_pj_pusher_matrix.sh` `auto_launch_queue_20260804.sh`
 `resume_after_reboot_20260731.sh`（**再開手順の参考としては今も有用**）
+`resume_after_reboot_20261209.sh`（12-09 の再起動で止まった読み 70 の 2 本を checkpoint から続けた。**再開の雛形はこちらが新しい**: 起動行と `launch_env.json` を run 自身から読み、`.hydra` を `_prereboot` に写し、stdout は追記、捨てる側の `best.p` は改名して退け、読んだ checkpoint の行を確かめる。系譜 9-373）
 `august_queue.sh`（2026-08-10〜15 の無人運転）`launch_mechanism_probe.sh`（08-19 の3本）
 `queue_fix4.sh`（09-08、第3層の境界判断の検証。実験系譜 9-32）
 `queue_hockey.sh`（09-08、**9-50 で畳んだ C の残骸**。何も投入せず 09-11 12:00 に自動終了）

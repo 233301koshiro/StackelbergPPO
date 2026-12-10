@@ -264,6 +264,11 @@ def ck_prereg(r):
     """事前登録（読み）がキューか台帳にあるか。"""
     for q in (ROOT / 'scripts').glob('queue_*.sh'):
         t = q.read_text(encoding='utf-8')
+        # ⛔ 12-11（読み 70）: `RUN:CFG:SEED:SCALE` の PLAN（queue_1209_payload_tiers.sh）は、起動する run 名の直後が `:語` なので
+        #   Bug 114 の「`元:新` の左側（元の run）」の除外に当たり、8 本中 7 本を「事前登録が見つからない」にしていた。
+        #   キューのログに「<run> launched」があれば、そのキューが r を起動した一次の証拠なので、名前の書き方に依らず拾う
+        if ('読み' in t or '停止条件' in t) and r in (_queue_log_launched(q) or ()):
+            return True, f'{q.name} に読みあり（ログに launched）'
         if _queue_launches(t, r) and ('読み' in t or '停止条件' in t):
             # ⛔ Bug 114: 元の run の名前を「比べる相手・起動行の元」として書いただけのキューも一致する（9-361・9-362 のキューは元の名前を並べる）。
             #   キューのログに「<run> launched」の行があり、r が既に在るのにその中に無ければ、このキューは r を起動していない
@@ -807,6 +812,8 @@ def reproduce():
         ('変数で名前を組むキューの run（R1 の `_fx_s2`）の事前登録を拾う', ck_prereg('tripo_pjp_mid_frozen_phys_fx_s2')[0] is True),
         ('接尾辞を足すキューの run（`tripo_pjp_long_phys_s2_ws`）の事前登録を拾う', ck_prereg('tripo_pjp_long_phys_s2_ws')[0] is True),
         ('どのキューにも無い名前は拾わない', ck_prereg('tripo_pjp_mid_frozen_phys_zz_s9')[0] is False),
+        # ⛔ 12-11: `RUN:CFG:SEED:SCALE` の PLAN で起動した run（読み 70）を拾う。元の run（PLAN に無く、ログの launched にも無い）は拾わない
+        ('`RUN:CFG:…` の PLAN で起動した run（読み 70 の `_p10_…_s2_vp_nx`）の事前登録を拾う', ck_prereg('e2e_a1v_reach_p10_fl_z08_lt_s2_vp_nx')[0] is True),
         # ⛔ Bug 99（11-07）: 途中の変数（`tripo_${1}_phys_s2`）はキューに書いてある値にだけ一致させる
         ('queue_phys.sh の `tripo_${1}_phys_s2` は書いてある値（pjp_long）を拾う',
          _queue_launches((ROOT / 'scripts/queue_phys.sh').read_text(encoding='utf-8'), 'tripo_pjp_long_phys_s2')),
