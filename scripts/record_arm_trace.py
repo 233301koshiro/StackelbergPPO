@@ -108,6 +108,12 @@ set_global_seed(cfg.seed)
 
 # ⚠️ int で渡さないと models/epoch_0010.p ではなく models/10.p を探しに行く（9-66）
 ckpt_arg = int(checkpoint) if checkpoint != 'best' else 'best'
+# ⭐ Bug 131（2026-12-11）: checkpoint が無いと BodyGenAgent が例外で止まり、Choreonoid のイベントループが残って
+#   timeout まで終わらなかった（Bug 43 と同じ型）。先に確かめて理由を出し、os._exit で落とす
+_ck = os.path.join(restore_dir, 'models', 'best.p' if ckpt_arg == 'best' else f'epoch_{ckpt_arg:04d}.p')
+if not os.path.exists(_ck):
+    print(f'[trace] ⛔ checkpoint が無い: {_ck}（models/ にあるもの: {sorted(os.listdir(os.path.join(restore_dir, "models"))) if os.path.isdir(os.path.join(restore_dir, "models")) else "フォルダなし"}）', flush=True)
+    os._exit(1)
 agent = BodyGenAgent(cfg=cfg, dtype=torch.float64, device=torch.device('cpu'),
                      seed=cfg.seed, num_threads=1, training=False, checkpoint=ckpt_arg)
 env = agent.env

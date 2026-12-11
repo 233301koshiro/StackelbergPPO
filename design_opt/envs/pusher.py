@@ -1385,6 +1385,22 @@ class PusherEnv(MujocoEnv, utils.EzPickle):
             if _tp is not None and len(qpos) > 1:
                 qpos[1] = _tp
 
+        # ⭐ 系譜 9-373 の案 A（2026-12-11、ユーザー「一旦やる方向で沼ってから考えよ」）: 腕を指定した姿勢
+        #   （荷物を持った A の姿勢など）から始める。`arm_init_qpos` は腕の関節の角 [rad] を根元から順に並べたもの
+        #   （足りない関節は init_qpos のまま）。add_noise のときは上の ±0.1 rad の揺らぎを足したまま（乱数の引き方は変えない）。
+        #   ⚠️ 既定（指定なし）では何もしない＝既存の run と同じ
+        _aq = self.env_specs.get('arm_init_qpos')
+        if _aq is not None:
+            _aq = np.asarray(list(_aq), dtype=float)
+            _n = len(_aq)
+            if _n > self.model.nq - 2:
+                raise ValueError(f'arm_init_qpos の長さ {_n} が腕の関節の数 {self.model.nq - 2} を超える')
+            qpos[:_n] = _aq + (qpos[:_n] - self.init_qpos[:_n])
+            if not getattr(self, '_arm_init_said', False):   # ⭐ 効いたことを出力に出す（Bug 37）
+                print(f'[choreonoid] ⭐ 腕の初期姿勢を指定（arm_init_qpos、系譜 9-373 の案 A）: '
+                      f'{np.degrees(_aq).round(2).tolist()} [deg]・関節 {_n} 個（揺らぎ {"あり" if add_noise else "なし"}）', flush=True)
+                self._arm_init_said = True
+
         if self.env_specs.get('init_height', True) and not self.is_fixed_base:
             qpos[2] = 0.4
 
