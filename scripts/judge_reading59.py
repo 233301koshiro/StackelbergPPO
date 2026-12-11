@@ -19,6 +19,7 @@
 使い方:
   python3 scripts/judge_reading59.py          # 6 本の表
   python3 scripts/judge_reading59.py --gap e2e_a1v_spring900_cw1
+  python3 scripts/judge_reading59.py e2e_a1v_spring350_cw1_nxagv ...   # 読み 63（9-354）の 6 本など、run を指定（定義は同じ）
 """
 import argparse
 import glob
@@ -115,9 +116,10 @@ def gaps(run):
 if __name__ == '__main__':
     ap = argparse.ArgumentParser()
     ap.add_argument('--gap', metavar='RUN', help='この run の、箱が動いた話ごとに動き出す直前の隙間を出す')
+    ap.add_argument('runs', nargs='*', help='数える run（既定は読み 59 の 6 本）')
     a = ap.parse_args()
     if a.gap:
         gaps(a.gap)
     else:
-        for r in RUNS:
+        for r in (a.runs or RUNS):
             print(summary(r))
