@@ -62,7 +62,7 @@ MAIN_OK_RUNS = {
                                  #   荷物の 3 段の seed 2 の 2 本（9-373 読み 71）・案 A（旋回 A→B）のスモーク
                                  | {f'e2e_a1v_spring{k}{s}_cw1_nxagv' for k in (350, 900) for s in ('', '_s2_ws', '_s3')}
                                  | {'e2e_a1v_reach_p15_fl_z08_lt_s3_vp_nx', 'e2e_a1v_reach_p15_fl_z08_lt_s3_vp_nx_fz',
-                                    'smoke_armA_p15', 'smoke_armA_p15_e11'},
+                                    'smoke_armA_p15', 'smoke_armA_p15_e11', 'smoke_armA170_p15_e11'},
                                  '縦型の荷物の答え合わせ（系譜 9-370 読み 66、queue_1129_payload20.sh）は、可動域の書き戻しが荷重を受けないよう'
                                  '腕の main の run で可動域をトルクで掛けると 11-29 夜にユーザーが決めた。cfg の _pay10_fixlen は 9-366 の書き戻しの run と'
                                  '共用なので run 名で許す（12-01）。目標 z 0.8 の確かめ直しの 3 本（読み 67、queue_1202_payload_z08.sh）と、'
