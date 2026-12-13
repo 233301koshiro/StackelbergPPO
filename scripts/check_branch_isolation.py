@@ -65,14 +65,14 @@ MAIN_OK_RUNS = {
                                     'smoke_armA_p15', 'smoke_armA_p15_e11', 'smoke_armA170_p15_e11', 'smoke_armA_cfgcheck_p0', 'smoke_armA_cfgcheck_p0b', 'smoke_armA_cfgcheck_p15'}
                                  | {f'e2e_a1v_armA_p{m}_fl_vp_nxag{s}' for m in (0, 15) for s in ('', '_fz')}
                                  # 12-13: 荷物の 3 段の 15 kg の 6 本を 400 epoch へ延長（9-373 読み 73、元の launch_env をそのまま使う）と、その再開の試運転（Bug 133）
-                                 | {f'e2e_a1v_reach_p15_fl_z08_lt{s}_vp_nx{f}_e400{w}' for s in ('', '_s2', '_s3') for f in ('', '_fz') for w in ('', 'w')}
+                                 | {f'e2e_a1v_reach_p15_fl_z08_lt{s}_vp_nx{f}_e400{w}' for s in ('', '_s2', '_s3') for f in ('', '_fz') for w in ('', 'w', 's')}
                                  | {'smoke_adamwarm_p15_s2', 'smoke_adamwarm_p15_s2_b', 'smoke_adamwarm_p15_s2_c'},
                                  '縦型の荷物の答え合わせ（系譜 9-370 読み 66、queue_1129_payload20.sh）は、可動域の書き戻しが荷重を受けないよう'
                                  '腕の main の run で可動域をトルクで掛けると 11-29 夜にユーザーが決めた。cfg の _pay10_fixlen は 9-366 の書き戻しの run と'
                                  '共用なので run 名で許す（12-01）。目標 z 0.8 の確かめ直しの 3 本（読み 67、queue_1202_payload_z08.sh）と、'
                                  '可動域 ±180° の取り直しの 3 本（読み 68、queue_1202_payload_wide.sh）も同じ理由（12-02）。'
                                  '後方延長を外した cfg（*_fixlen_nx）で取り直す _nx の 4 本（読み 67 の seed 1・読み 68 の 3 本）も同じ理由（12-04）'
-                                 '。荷物の 3 段（系譜 9-373 の読み 70、queue_1209_payload_tiers.sh）の 8 本は読み 67 の seed 1 の _nx の起動行を継ぐので同じ理由（12-09）。読み 73 の延長 6 本（_e400）とその試運転は元の launch_env を継ぐので同じ理由（12-13）'),
+                                 '。荷物の 3 段（系譜 9-373 の読み 70、queue_1209_payload_tiers.sh）の 8 本は読み 67 の seed 1 の _nx の起動行を継ぐので同じ理由（12-09）。読み 73 の延長 6 本（_e400）とその試運転は元の launch_env を継ぐので同じ理由（12-13）。最初から 400 epoch で取り直す 4 本（_e400s、読み 73b）も同じ（12-14）'),
 }
 RA_HOOK_WORDS = ('軸6', 'ra15', 'RobotAssembler', 'robot_assembler')
 
