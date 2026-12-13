@@ -48,6 +48,8 @@ class BodyGenAgent(AgentPPO):
         self.device = device
         self.loss_iter = 0
         self._adam_warmup_left = 0   # Bug 133: 学習率 0 で Adam の m・v だけをためる残りの epoch 数
+        self._ret_norm_calib_pending = False   # Bug 133: 最初のバッチで収益の正規化の物差しを推定する
+        self._resume_epoch = 0
         self.setup_env()
         self.env.seed(seed)
         self.setup_logger()
@@ -291,11 +293,75 @@ class BodyGenAgent(AgentPPO):
         }
         return info
         
+    def _calibrate_ret_norm(self, states, next_states, rewards, next_terminations, next_dones,
+                            design_masks, control_masks, next_design_masks, next_control_masks):
+        """Bug 133: 収益の正規化の統計を持たない checkpoint から再開したとき、物差し（std）を推定して入れる。
+
+        価値関数は「収益 / std」の単位で値を出すよう学んでいる（norm_return、demean なし）。std が分からないので、
+        このバッチで value_net の生の出力 v に対し、unscale した値 std・v が実際の目標（設計の段は undiscounted の収益、
+        制御の段は GAE の λ-収益）に最小二乗で合う std を求める。λ-収益は std に依る（打ち切りの次の価値）ので固定点で回す。
+        数は「読み込んだ epoch × このバッチの数」にして、元の run と同じく後の更新でほとんど動かないようにする。
+        """
+        with to_test(*self.update_modules), torch.no_grad():
+            v = torch.cat([self.value_net(states[i:i + 10000]) for i in range(0, len(states), 10000)])
+            idx = torch.where(next_dones)[0]
+            nv_done = self.value_net([next_states[i] for i in idx]) if len(idx) > 0 else None
+        v = v.detach().cpu().numpy().reshape(-1)
+        dm = design_masks.cpu().numpy().reshape(-1); cm = control_masks.cpu().numpy().reshape(-1)   # マスクは (N, 1) で来る
+        r = rewards.detach().cpu().numpy().reshape(-1)
+        nt = next_terminations.detach().cpu().numpy().reshape(-1)
+        nd = next_dones.detach().cpu().numpy().reshape(-1)
+        idx = idx.cpu().numpy().reshape(-1)
+        if nv_done is not None:
+            nv_done = nv_done.detach().cpu().numpy().reshape(-1)
+            ndm = next_design_masks.cpu().numpy().reshape(-1)[idx]
+
+        assert v.shape == dm.shape == cm.shape == r.shape == nt.shape == nd.shape, (v.shape, dm.shape, r.shape)
+        def targets(sd, sc):
+            vals = np.where(dm, v * sd, v * sc)
+            nvals = np.zeros_like(vals); nvals[:-1] = vals[1:]
+            if nv_done is not None:
+                nvals[idx] = np.where(ndm, nv_done * sd, nv_done * sc)
+            adv = np.zeros_like(vals); dret = np.zeros_like(vals); na = 0.0; ndr = 0.0
+            for i in range(len(vals) - 1, -1, -1):
+                delta = r[i] + self.gamma * nvals[i] * (1 - nt[i]) - vals[i]
+                adv[i] = na = delta + self.gamma * self.tau * na * (1 - nd[i])
+                dret[i] = ndr = r[i] + ndr * (1 - nd[i])
+            return vals + adv, dret
+
+        def ls(x, y):
+            den = float((x * x).sum())
+            return float((x * y).sum()) / den if den > 0 else float('nan')
+
+        sd, sc = 1.0, 1.0
+        for _ in range(8):
+            lam_ret, dret = targets(sd, sc)
+            sd_new, sc_new = ls(v[dm], dret[dm]), ls(v[cm], lam_ret[cm])
+            if not (np.isfinite(sd_new) and np.isfinite(sc_new) and sd_new > 0 and sc_new > 0):
+                self.logger.info(f'⛔ 収益の正規化の物差しを推定できなかった（design {sd_new}・control {sc_new}）。空から測り直す（Bug 133）')
+                return
+            sd, sc = sd_new, sc_new
+        lam_ret, dret = targets(sd, sc)
+        r2 = lambda x, y, k: 1 - float(((y - k * x) ** 2).sum()) / max(float(((y - y.mean()) ** 2).sum()), 1e-12)
+        n_hist = max(int(self._resume_epoch), 1)
+        for norm, mask, y, k, name in ((self.design_ret_norm, dm, dret, sd, 'design'), (self.control_ret_norm, cm, lam_ret, sc, 'control')):
+            fresh = float(np.std(y[mask]))
+            norm.n.fill_(int(mask.sum()) * n_hist)
+            norm.mean.fill_(float(y[mask].mean()))
+            norm.var.fill_(k * k)
+            norm.std.fill_(k)
+            self.logger.info(f'⭐ 収益の正規化の物差しを推定して入れた（Bug 133）: {name} std {k:.4g}（このバッチだけで測ると {fresh:.4g}）'
+                             f'・当てはまり R² {r2(v[mask], y[mask], k):.3f}・{int(mask.sum())} 段・数 n {int(norm.n)}')
+
     def estimate_advantages(self, states, next_states, rewards, next_terminations, next_dones, state_types, next_state_types, c_reward):
         design_masks = (state_types!=2).bool().to(self.device)
         control_masks = (state_types==2).bool().to(self.device)
         next_design_masks = (next_state_types!=2).bool().to(self.device)
         next_control_masks = (next_state_types==2).bool().to(self.device)
+        if self._ret_norm_calib_pending and self.design_ret_norm is not None:
+            self._calibrate_ret_norm(states, next_states, rewards, next_terminations, next_dones,
+                                     design_masks, control_masks, next_design_masks, next_control_masks)
+            self._ret_norm_calib_pending = False
         self.design_ret_norm.to(self.device)
         self.control_ret_norm.to(self.device)
         
@@ -776,7 +842,11 @@ class BodyGenAgent(AgentPPO):
                 self.control_ret_norm.load_state_dict(model_cp['control_ret_norm'])
                 self.logger.info(f'⭐ checkpoint から収益の正規化の統計を読んだ（Bug 133）: design std {self.design_ret_norm.std.item():.4g}・control std {self.control_ret_norm.std.item():.4g}')
             elif self.design_ret_norm is not None:
-                self.logger.info('⚠️ checkpoint に収益の正規化の統計が無い（Bug 133）。空から測り直すので、終盤からの再開では価値の物差しがずれる')
+                self._ret_norm_calib_pending = bool(getattr(cfg, 'resume_ret_norm_calib', 0))
+                self._resume_epoch = checkpoint if isinstance(checkpoint, int) else int(model_cp.get('epoch', 0)) + 1
+                self.logger.info('⚠️ checkpoint に収益の正規化の統計が無い（Bug 133）。'
+                                 + ('最初のバッチで価値の予測が実際の収益に合う物差しを推定して入れる（resume_ret_norm_calib=1）'
+                                    if self._ret_norm_calib_pending else '空から測り直すので、終盤からの再開では価値の物差しがずれる'))
         # ⭐ Bug 133: オプティマイザの状態。転用（morph_prior・control_prior・reset_epoch）では読まない
         if cfg.morph_prior or cfg.control_prior or getattr(cfg, 'reset_epoch', False):
             pass
