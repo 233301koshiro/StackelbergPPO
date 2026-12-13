@@ -29,6 +29,17 @@ def tensorfy(np_list, device=torch.device('cpu')):
         return [torch.tensor(y).to(device) for y in np_list]
 
 
+def _state_to_cpu(obj):
+    """オプティマイザの state_dict の中のテンソルを CPU へ写す（Bug 133。読み込みでは load_state_dict が重みの device へ戻す）"""
+    if torch.is_tensor(obj):
+        return obj.detach().cpu().clone()
+    if isinstance(obj, dict):
+        return {k: _state_to_cpu(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return type(obj)(_state_to_cpu(v) for v in obj)
+    return obj
+
+
 class BodyGenAgent(AgentPPO):
 
     def __init__(self, cfg, dtype, device, seed, num_threads, training=True, checkpoint=0):
@@ -36,6 +47,7 @@ class BodyGenAgent(AgentPPO):
         self.training = training
         self.device = device
         self.loss_iter = 0
+        self._adam_warmup_left = 0   # Bug 133: 学習率 0 で Adam の m・v だけをためる残りの epoch 数
         self.setup_env()
         self.env.seed(seed)
         self.setup_logger()
@@ -250,7 +262,23 @@ class BodyGenAgent(AgentPPO):
         """update networks"""
         t1 = time.time()
 
-        log_stackel = self.update_params(batch)
+        if self._adam_warmup_left > 0:
+            # ⭐ Bug 133: 空の Adam の最初の歩幅（学習率いっぱい）で終盤の方策が崩れるのを避ける。学習率 0 なら重みは動かず、m・v だけがたまる
+            opts = [o for o in (self.optimizer_policy, self.optimizer_value) if isinstance(o, torch.optim.Adam)]
+            saved_lr = [[g['lr'] for g in o.param_groups] for o in opts]
+            for o in opts:
+                for g in o.param_groups:
+                    g['lr'] = 0.0
+            self.logger.info(f'⭐ Adam の m・v だけをためる（学習率 0、重みは動かさない）: epoch {epoch}（残り {self._adam_warmup_left} epoch、Bug 133）')
+            try:
+                log_stackel = self.update_params(batch)
+            finally:
+                for o, lrs in zip(opts, saved_lr):
+                    for g, lr in zip(o.param_groups, lrs):
+                        g['lr'] = lr
+            self._adam_warmup_left -= 1
+        else:
+            log_stackel = self.update_params(batch)
         t2 = time.time()
 
         """evaluate policy"""
@@ -741,6 +769,27 @@ class BodyGenAgent(AgentPPO):
         self.best_rewards = model_cp.get('best_rewards', self.best_rewards)
         if model_cp['obs_norm'] is not None and cfg.uni_obs_norm and not cfg.morph_prior and not cfg.control_prior and not cfg.reset_obs_norm:
             self.obs_norm.load_state_dict(model_cp['obs_norm'])
+        # ⭐ Bug 133: 収益の正規化の統計。転用では読まない（obs_norm と同じ条件）
+        if not cfg.morph_prior and not cfg.control_prior and not getattr(cfg, 'reset_epoch', False):
+            if model_cp.get('design_ret_norm') is not None and self.design_ret_norm is not None:
+                self.design_ret_norm.load_state_dict(model_cp['design_ret_norm'])
+                self.control_ret_norm.load_state_dict(model_cp['control_ret_norm'])
+                self.logger.info(f'⭐ checkpoint から収益の正規化の統計を読んだ（Bug 133）: design std {self.design_ret_norm.std.item():.4g}・control std {self.control_ret_norm.std.item():.4g}')
+            elif self.design_ret_norm is not None:
+                self.logger.info('⚠️ checkpoint に収益の正規化の統計が無い（Bug 133）。空から測り直すので、終盤からの再開では価値の物差しがずれる')
+        # ⭐ Bug 133: オプティマイザの状態。転用（morph_prior・control_prior・reset_epoch）では読まない
+        if cfg.morph_prior or cfg.control_prior or getattr(cfg, 'reset_epoch', False):
+            pass
+        elif model_cp.get('optimizer_policy') is not None and model_cp.get('optimizer_value') is not None:
+            self.optimizer_policy.load_state_dict(model_cp['optimizer_policy'])
+            self.optimizer_value.load_state_dict(model_cp['optimizer_value'])
+            self.logger.info('⭐ checkpoint からオプティマイザの状態を読んだ（Bug 133）')
+            if getattr(cfg, 'resume_adam_warmup', 0) > 0:
+                self.logger.info(f'⭐ resume_adam_warmup={cfg.resume_adam_warmup} は使わない（オプティマイザの状態が checkpoint にある）')
+        else:
+            self._adam_warmup_left = int(getattr(cfg, 'resume_adam_warmup', 0))
+            self.logger.info(f'⚠️ checkpoint にオプティマイザの状態が無い（Bug 133）。resume_adam_warmup={self._adam_warmup_left}'
+                             + ('（最初の epoch を学習率 0 で回して m・v をためる）' if self._adam_warmup_left > 0 else '（空の Adam で続ける）'))
     
     def filter_keys(self, sd, prefix_exclude=None, prefix_include=None):
         if prefix_exclude is not None:
@@ -759,7 +808,13 @@ class BodyGenAgent(AgentPPO):
                             'value_dict': self.value_net.state_dict(),
                             'loss_iter': self.loss_iter,
                             'best_rewards': self.best_rewards,
-                            'epoch': epoch}
+                            'epoch': epoch,
+                            # ⭐ Bug 133: 再開で空の Adam から始めないよう、オプティマイザの状態も CPU へ写して残す
+                            'optimizer_policy': _state_to_cpu(self.optimizer_policy.state_dict()),
+                            'optimizer_value': _state_to_cpu(self.optimizer_value.state_dict()),
+                            # ⭐ Bug 133: 収益の正規化の統計（norm_return）。無いと再開で空から測り直し、価値の物差しがずれる
+                            'design_ret_norm': _state_to_cpu(self.design_ret_norm.state_dict()) if self.design_ret_norm is not None else None,
+                            'control_ret_norm': _state_to_cpu(self.control_ret_norm.state_dict()) if self.control_ret_norm is not None else None}
                 pickle.dump(model_cp, open(cp_path, 'wb'))
 
         cfg = self.cfg
