@@ -20,6 +20,8 @@
 環境変数: TRACE_EPISODES（既定 5）・TRACE_SKIP（既定 0。9-237）・TRACE_STEPS（既定 1200）・TRACE_OUT（出力先）・
   ⭐ TRACE_STOCHASTIC=1 で**学習中と同じ確率的な行動**で回す（9-225。既定は平均の行動＝評価と同じ）
   ⭐ TRACE_GEAR_OVERRIDE="g1,g2,…" で実行の間だけシミュレータのギア比を差し替える（観測は変えない。原因調べ用）
+  ⭐ TRACE_RADIUS_OVERRIDE="11:0.0501,111:0.0466,…"（body 名:半径 m）で、設計の段の後にカプセルの半径だけを差し替えて
+     質量・慣性ごとシミュレータを組み直す（観測の設計の値は変えない。2026-12-14、太さが効いているかの反実仮想）
 
 ⚠️ **最適化後の形態を使うこと。** co-design はリンク長も太さも変えるので、
 XML の設計値でメッシュを並べると**学習結果と違う絵**になる。
@@ -117,6 +119,42 @@ if not os.path.exists(_ck):
 agent = BodyGenAgent(cfg=cfg, dtype=torch.float64, device=torch.device('cpu'),
                      seed=cfg.seed, num_threads=1, training=False, checkpoint=ckpt_arg)
 env = agent.env
+
+# ⭐ 2026-12-14（ユーザー「描いた太さで再生して確かめて」、系譜 読み 70-3 の追記）: TRACE_RADIUS_OVERRIDE="名:半径,…"。
+#   Leader が決めた形を set_design_params で組んだ直後に、指定した body のカプセルの半径だけを差し替え、
+#   sync_node（質量・慣性・先端の荷物の点を計算し直す）→ XML を書き出してシミュレータを組み直す。
+#   ⚠️ 方策が見る観測（design_cur_params）は Leader の値に戻す＝「同じ観測・同じ指令を、太さだけ違う体で打つ」試験
+_ro = os.environ.get('TRACE_RADIUS_OVERRIDE')
+if _ro:
+    RAD_OVR = {kv.split(':')[0]: float(kv.split(':')[1]) for kv in _ro.split(',')}
+    _bn = [b.name for b in env.robot.bodies]
+    _miss = [n for n in RAD_OVR if n not in _bn]
+    if _miss:
+        print(f'[trace] ⛔ TRACE_RADIUS_OVERRIDE の body が無い: {_miss}（ある body: {_bn}）', flush=True)
+        os._exit(1)
+    _orig_sdp = env.set_design_params
+    _ro_log = {'n': 0}
+
+    def _set_design_params_ovr(p):
+        ok = _orig_sdp(p)
+        if not ok:
+            return ok
+        keep = np.array(env.design_cur_params, copy=True)
+        before = {b.name: float(b.geoms[0].size[0]) for b in env.robot.bodies if b.name in RAD_OVR}
+        for b in env.robot.bodies:
+            if b.name in RAD_OVR:
+                b.geoms[0].size[0] = RAD_OVR[b.name]
+                b.sync_node()
+        xs = env.robot.export_xml_string().decode('utf-8')
+        env.cur_xml_str = xs
+        env.reload_sim_model(xs)
+        env.design_cur_params = keep
+        _ro_log['n'] += 1
+        if _ro_log['n'] <= 1:
+            print(f'[trace] ⭐ 半径を差し替えた（観測は変えない）: '
+                  + ', '.join(f'{n}: {before[n]*1000:.1f} → {RAD_OVR[n]*1000:.1f} mm' for n in RAD_OVR), flush=True)
+        return True
+    env.set_design_params = _set_design_params_ovr
 
 # ⚠️ 9-96: Target-Pusher は目標を reward_specs に持つ（env_specs ではない）。
 #   旧実装は env_specs しか見ず、TP の trace に既定の [0.8,0,0.15] を書いていた。
