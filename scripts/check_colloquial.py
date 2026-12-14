@@ -37,6 +37,7 @@ FILES += [ROOT / 'docs' / '研究応用' / '執筆' / '予備審査論文' / '�
 # 修論構成版の予備審査資料（2026-12-04 試作・12-07 に最終のデッキから作り直した）も同じ文体。12-07 まで検査の外だった
 FILES += [ROOT / 'docs' / '研究応用' / '執筆' / '予備審査論文' / '修論構成版_予備審査資料.md']
 # 口語版は型 67・68 だけ（2026-11-24、ユーザー「1.はやる」＝修論の両版にも当てる）
+POLITE_APPENDIX = {'付録C_予備審査時の質疑への回答.md'}   # です・ます 調で書く付録（main の注）
 KOUGO_FILES = sorted((ROOT / 'docs' / '研究応用' / '執筆' / '修論_口語版').glob('0*.md'))
 
 # (話し言葉, 書き言葉の言い換え)。語の途中に当たらないよう、前後を絞ったものがある
@@ -178,7 +179,13 @@ def main():
         sys.exit(0 if want <= found and not wrong else 1)
     total, by_cat = 0, {}
     for f, kougo in [(f, False) for f in FILES] + [(f, True) for f in KOUGO_FILES]:
+        lines = body(f).split('\n')
         for n, cat, w, alt, ctx in scan(body(f), f.name, kougo):
+            # ⭐ 付録C（予備審査時の質疑への回答、2026-12-14）: 答えは先輩の修論の付録 B と同じく です・ます 調で書く（意図した書き方）。
+            #   質問の行（行頭 **Q）は先生の質問の原文なので話し言葉のまま残す。和語の動詞・用語などの他の型は答えにも当てる
+            if f.name in POLITE_APPENDIX:
+                if alt == 'である調' or lines[n - 1].startswith('**Q'):
+                    continue
             total += 1
             by_cat[cat] = by_cat.get(cat, 0) + 1
             print(f'{f.name}:{n}: [{cat}]「{w}」→ {alt}\n    …{ctx}…')
