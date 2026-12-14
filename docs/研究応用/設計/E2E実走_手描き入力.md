@@ -298,6 +298,7 @@ A1 は定規で、A2 はフリーハンドで速く引く（ばらつきは線�
 | 事実 | 場所 |
 |---|---|
 | `mesh_to_params.py` を **`--scale` なし**で呼ぶ → GLB の単位をそのまま m として使う | `run_tripo_pipeline.sh` Step 2 |
+| ⭐ 2026-12-14 から `REAL_LENGTH="<リンク名>=<m>"` を与えると、そのリンクの実寸から全体の倍率を決める（`--real-length`、骨格の比は絵のまま）。**与えなければ上と同じ**。修論で報告した run はすべて与えていない | `run_tripo_pipeline.sh` Step 2 |
 | `FIXED_BASE=1` で **台座は可動リンクから除外**される | 同 Step 2 |
 | XML の台座高 **0.15 はハードコード**。スケッチ由来ではない | `topology_to_xml.py:40` |
 

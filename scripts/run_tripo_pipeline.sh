@@ -25,6 +25,7 @@
 #   GEARS=""                  アクチュエータゲイン（例: "150 100 80"）
 #   EXPECT_JOINTS=3           Step 0 の検査で期待する関節の数（既定: LINK_NAMES の数 − 1、無ければ 3）
 #   SKIP_POSE_CHECK=1         Step 0 の検査（check_glb_pose.py）を飛ばす
+#   REAL_LENGTH="upper_arm=0.40"  1 本のリンクの実寸（m）。全体をその倍率で拡大縮小し、骨格の比は絵のまま（予備審査 Q115、2026-12-14）
 
 set -euo pipefail
 
@@ -138,6 +139,9 @@ STEP2_ARGS=(
 # 必ず水平面内の平面アームになっていた（2026-09-02 是正）。
 # ⚠️ 台座が可動リンクになるので FIXED_BASE=0 にすること。
 [ "${VERTICAL:-0}" = "1" ] && STEP2_ARGS+=(--vertical)
+# REAL_LENGTH="<リンク名>=<m>": 絵には寸法が無いので、利用者が 1 本の実寸を与えて全体の倍率を決める
+# （2026-12-14、予備審査 Q115）。倍率は topology.json の length_scale に記録される。
+[ -n "${REAL_LENGTH:-}" ] && STEP2_ARGS+=(--real-length "$REAL_LENGTH")
 [ -n "$MP_NAMES" ] && STEP2_ARGS+=(--names $MP_NAMES)
 [ -n "$GEARS"      ] && STEP2_ARGS+=(--gears $GEARS)
 

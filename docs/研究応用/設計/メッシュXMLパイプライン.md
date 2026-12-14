@@ -604,6 +604,8 @@ python3 scripts/mesh_to_params.py \
   --gears 150 100 80 \
   --output data/tripo_arm_colorful/tripo_topology.json \
   --validate
+# ⭐ 2026-12-14: 実寸を決めるなら --real-length upper_arm=0.40（1 本の実寸 m から全体の倍率。骨格の比は絵のまま、
+#   倍率は topology の length_scale に記録。--scale とは併用しない。予備審査 Q115）
 
 # Step 3: topology.json → MuJoCo XML
 python3 scripts/topology_to_xml.py \

@@ -32,6 +32,8 @@ Blender 等で手動分割したリンク GLB から、各リンクの
   --names     各リンクの名前（デフォルト: link0, link1, ...）
   --output    出力 topology.json のパス
   --scale     長さの単位変換係数（デフォルト: 1.0、mm→m なら 0.001）
+  --real-length NAME=M  リンク NAME の実寸 [m]（予備審査 Q115、2026-12-14）。そのリンクの関節間の長さ
+              （メッシュの単位）との比を全体の倍率にする。骨格の比は絵のまま。--scale とは同時に使えない
   --ranges    各関節の可動域 [deg]（デフォルト: -90 90）
   --gears     各関節のアクチュエータゲイン（デフォルト: 100）
   --validate  出力 JSON から topology_to_xml.py で XML を生成し検証
@@ -218,7 +220,7 @@ def build_topology(parts: list, names: list, scale: float,
                    ranges: list, gears: list,
                    output_path: str, link_lengths: dict = None,
                    vertical: bool = False, frame_origins: dict = None,
-                   axes: list = None) -> dict:
+                   axes: list = None, scale_note: dict = None) -> dict:
     """
     parts  : [(path, mesh), ...]  根元→先端順
     names  : [str, ...]
@@ -323,6 +325,8 @@ def build_topology(parts: list, names: list, scale: float,
                          f"root yaw + pitch chain)" if vertical
                          else f"{len(parts)}-joint serial arm (from mesh)")),
         "bodies": bodies,
+        # ⭐ 全体の倍率の出どころ（--real-length のとき。下流は読まない記録、2026-12-14）
+        **({"length_scale": scale_note} if scale_note else {}),
         # 縦型では台座リンク自体が高さを持つので、ルートは接地面近くへ置く
         # （tripo_arm_v3 と同じ 0.02 m）。水平型は従来どおり topology_to_xml の既定 0.15 m。
         **({"root": {"fixed_base": True, "pos": [0.0, 0.0, 0.02]}} if vertical else {}),
@@ -382,6 +386,9 @@ def main():
                              '置き換える（Bug 27 の是正）。省略すると OBB 主軸長を使う')
     parser.add_argument('--scale',    type=float, default=1.0,
                         help='長さの単位変換係数（mm→m なら 0.001）')
+    parser.add_argument('--real-length', default=None, metavar='NAME=M',
+                        help='リンク NAME の実寸 [m]。関節間の長さ（メッシュの単位）との比を全体の倍率にする'
+                             '（骨格の比は絵のまま、予備審査 Q115）。--scale とは同時に使えない')
     parser.add_argument('--ranges',   nargs='+', default=None, type=parse_range,
                         help="各関節の可動域 e.g. '-60 60' '-90 90'")
     parser.add_argument('--gears',    nargs='+', type=float, default=None,
@@ -416,7 +423,7 @@ def main():
         print(f"    頂点数={len(mesh.vertices)}  面数={len(mesh.faces)}")
         parts.append((path, mesh))
 
-    print(f"\n[mesh_to_params] OBB からパラメータを抽出中（scale={args.scale}）...")
+    print(f"\n[mesh_to_params] OBB からパラメータを抽出中（scale={args.scale}{'、下の --real-length で決め直す' if args.real_length else ''}）...")
     link_lengths, frame_origins = {}, {}
     if args.joints_json:
         import json
@@ -433,9 +440,34 @@ def main():
         print("[mesh_to_params] 縦型モード: 根元ヨー + 以降ピッチ、ボーンは +Z")
     if axes:
         print(f"[mesh_to_params] ⭐ 関節軸を明示: {'-'.join(axes)}（9-131）")
-    topo = build_topology(parts, names, args.scale, ranges, gears, args.output,
+    scale, scale_note = args.scale, None
+    if args.real_length:
+        # ⭐ 予備審査 Q115（2026-12-14）: 利用者がリンク 1 本の実寸を与え、全体の倍率をそこから決める。
+        #   骨格（長さの比）は絵が決めるので、1 本で倍率が 1 つに決まる。箱の重さ・目標・時間はロボットとは別に入れる（12-12 の決定）
+        if args.scale != 1.0:
+            parser.error('--real-length と --scale は同時に使えない（倍率が 2 つになる）')
+        try:
+            rl_name, rl_val = args.real_length.split('=')
+            rl_name, rl_val = rl_name.strip(), float(rl_val)
+        except ValueError:
+            parser.error(f'--real-length は NAME=長さ[m] の形で: {args.real_length!r}')
+        if rl_name not in names:
+            parser.error(f'--real-length のリンク {rl_name!r} が --names {names} に無い')
+        if not rl_val > 0:
+            parser.error(f'--real-length の長さは正の数 [m]: {rl_val}')
+        if rl_name in link_lengths:
+            raw, raw_src = float(link_lengths[rl_name]), 'joints.json の関節間距離'
+        else:
+            raw = float(bone_offset_from_obb(obb_params(parts[names.index(rl_name)][1], 1.0))[0])
+            raw_src = 'OBB 主軸長（⚠️ joints.json が無い。マーカー球のぶん 18〜20 % 過大、Bug 27）'
+        scale = rl_val / raw
+        scale_note = {'source': 'real_length', 'link': rl_name, 'real_m': rl_val,
+                      'raw_length': round(raw, 6), 'raw_source': raw_src, 'scale': round(scale, 6)}
+        print(f'[mesh_to_params] ⭐ 実寸の指定（--real-length、予備審査 Q115）: リンク {rl_name} の長さ '
+              f'{raw:.4f}（メッシュの単位、{raw_src}）→ {rl_val:.4f} m。全体の倍率 {scale:.4f}（骨格の比は絵のまま）')
+    topo = build_topology(parts, names, scale, ranges, gears, args.output,
                           link_lengths=link_lengths, vertical=args.vertical,
-                          frame_origins=frame_origins, axes=axes)
+                          frame_origins=frame_origins, axes=axes, scale_note=scale_note)
 
     if args.validate:
         print("\n[mesh_to_params] --validate: MuJoCo XML を生成して検証中...")
