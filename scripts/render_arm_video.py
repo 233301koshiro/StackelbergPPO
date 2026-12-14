@@ -211,6 +211,10 @@ def main():
                     help='--payload の糸の長さ [m]')
     # ⭐ 2026-12-14（デモ用、ユーザー「おすすめで」。15 kg の補正なし 88 mm と補正あり 2 mm の差が画面では小さく見えたため）:
     #   先端と目標の距離を毎コマ文字で出す。先端は --payload と同じ点（cap_fromto の最後の body の終点）
+    # ⭐ 2026-12-14（デモ用、ユーザー「太さは描いたままにして、ギア比だけ見せて」）: 当たり判定のカプセルの半径だけを
+    #   別の trace（例: 凍結の run＝描いた太さ）から取って描く。⛔ 物理で使った太さとは違う絵になる（見た目だけ）
+    ap.add_argument('--radius-from', default='', dest='radius_from',
+                    help='当たり判定のカプセルの半径をこの trace の geom_size から取る（見た目だけ。--collision と使う）')
     ap.add_argument('--show-dist', action='store_true', dest='show_dist',
                     help='先端と目標の距離 [mm] を毎コマ画面の下に出す（Reach・荷物の課題用）')
     args = ap.parse_args()
@@ -288,6 +292,13 @@ def main():
         if 'cap_fromto' not in d.files:
             raise SystemExit('--collision: trace に cap_fromto が無い（Bug 72 より前の再生）。record_arm_trace.py で取り直す')
         cf, gsz = d['cap_fromto'], d['geom_size']
+        if args.radius_from:
+            g2 = np.asarray(np.load(args.radius_from, allow_pickle=True)['geom_size'], float)
+            if g2.shape != np.asarray(gsz).shape:
+                raise SystemExit(f'--radius-from の geom_size の形 {g2.shape} が trace {np.shape(gsz)} と違う')
+            print(f'  ⚠️ 半径を差し替えて描く（見た目だけ、物理とは違う）: {args.radius_from}\n'
+                  f'     物理 {np.round(np.asarray(gsz, float)*1000, 1).tolist()} mm → 描画 {np.round(g2*1000, 1).tolist()} mm')
+            gsz = g2
         for i, p in enumerate(parts):
             if p is None or np.isnan(cf[i]).any():
                 continue
