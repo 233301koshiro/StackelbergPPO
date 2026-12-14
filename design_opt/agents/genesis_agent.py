@@ -120,6 +120,14 @@ class BodyGenAgent(AgentPPO):
     def setup_policy(self):
         cfg = self.cfg
         self.policy_net = BodyGenPolicy(cfg.policy_specs, self)
+        # ⭐ Bug 134（2026-12-14）: 学習前の形の方策は小さいが 0 でない平均を出し、属性変換の 5 段で積み上がって
+        #   描いた形からずれた形で始まる（旋回 90° の 0 kg でギア比 93・125・133・132）。design_zero_init=1 で最後の層を 0 にし、
+        #   最初の形の平均をちょうど描いた形にする（ゆらぎ attr_action_log_std は残る）。checkpoint を読むときは上書きされる。既定 0 で今までと同じ
+        if int(getattr(cfg, 'design_zero_init', 0)):
+            with torch.no_grad():
+                self.policy_net.attr_action_mean.weight.zero_()
+                self.policy_net.attr_action_mean.bias.zero_()
+            print(f'[agent] ⭐ 形の方策の最後の層（attr_action_mean {tuple(self.policy_net.attr_action_mean.weight.shape)}）を 0 で初期化した: 最初の形の平均は描いた形（Bug 134）', flush=True)
         to_device(self.device, self.policy_net)
         self.ep_planner = EpisodeBatchPlanner(m=self.cfg.stack_follower_steps, n=self.cfg.num_optim_epoch, pad_value=-1, shuffle_episode=True)
         
