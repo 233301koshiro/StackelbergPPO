@@ -209,6 +209,10 @@ def main():
                     help='先端に吊るす荷物の質量 [kg] を描く（見た目だけ）。run の cfg の robot.payload_mass と同じ値を渡す')
     ap.add_argument('--payload-string', type=float, default=0.10, dest='payload_string',
                     help='--payload の糸の長さ [m]')
+    # ⭐ 2026-12-14（デモ用、ユーザー「おすすめで」。15 kg の補正なし 88 mm と補正あり 2 mm の差が画面では小さく見えたため）:
+    #   先端と目標の距離を毎コマ文字で出す。先端は --payload と同じ点（cap_fromto の最後の body の終点）
+    ap.add_argument('--show-dist', action='store_true', dest='show_dist',
+                    help='先端と目標の距離 [mm] を毎コマ画面の下に出す（Reach・荷物の課題用）')
     args = ap.parse_args()
 
     d = np.load(args.trace, allow_pickle=True)
@@ -300,10 +304,18 @@ def main():
     # ⭐ 先端の荷物（--payload、見た目だけ）。先端 = 最後の body のカプセルの終点（局所座標）。xml_robot._sync_inertial が
     #   荷物を置く点（caps[0].end）と同じ。trace に cap_fromto が無ければ最後の body のボーンの先
     pay = None
-    if args.payload > 0:
+    tip_w = None
+    if args.payload > 0 or args.show_dist:
         tip_local = (d['cap_fromto'][-1][3:] if 'cap_fromto' in d.files and d['cap_fromto'].shape[0] == L
                      else bone[-1])
         tip_w = xpos[:, -1] + np.einsum('tij,j->ti', xmat[:, -1], np.asarray(tip_local, float))
+    dist_mm = None
+    if args.show_dist:
+        dist_mm = np.linalg.norm(tip_w - np.asarray(target, float), axis=1) * 1000.0
+        print(f'  先端と目標の距離を出す: 先端の局所座標 {np.round(np.asarray(tip_local, float), 4).tolist()}、'
+              f'目標 {np.round(np.asarray(target, float), 3).tolist()}、最初 {dist_mm[0]:.1f} mm・最後 {dist_mm[tmax-1]:.1f} mm・'
+              f'最後の 25 step の最大 {dist_mm[max(0, tmax-25):tmax].max():.1f} mm')
+    if args.payload > 0:
         side = (args.payload / 7850.0) ** (1.0 / 3.0)
         c_w = tip_w - np.array([0.0, 0.0, args.payload_string + side / 2])
         pay = (tip_w, c_w, side)
@@ -387,6 +399,10 @@ def main():
         ax.view_init(elev=args.elev, azim=args.azim)
         ax.set_axis_off()
         ax.set_title(f'{args.title}   t={t}', fontsize=11, y=0.94)
+        if dist_mm is not None:
+            fig.text(0.5, 0.05, f'先端と目標の距離  {dist_mm[t]:.0f} mm', ha='center', va='center',
+                     fontsize=16, fontweight='bold', color='#222222',
+                     bbox=dict(facecolor='white', edgecolor='#888888', boxstyle='round,pad=0.3'))
         fig.canvas.draw()
         img = np.asarray(fig.canvas.buffer_rgba())[:, :, :3]
         w.append_data(img)
