@@ -49,6 +49,12 @@ class BodyGenAgent(AgentPPO):
         self.loss_iter = 0
         self._adam_warmup_left = 0   # Bug 133: 学習率 0 で Adam の m・v だけをためる残りの epoch 数
         self._ret_norm_calib_pending = False   # Bug 133: 最初のバッチで収益の正規化の物差しを推定する
+        # ⭐ 研究方針「形の補正は、制御が描いた形を使いこなしてから始める」（2026-12-14、系譜 9-373）:
+        #   design_start_epoch（その epoch まで）・design_start_ctrl_std（制御の行動の標準偏差がその値以下になるまで）は
+        #   形（Leader）の方策を更新しない。形の価値関数は更新する。どちらも 0（既定）なら最初から更新する＝今までと同じ
+        self._design_started = not (int(getattr(self.cfg, 'design_start_epoch', 0)) > 0
+                                    or float(getattr(self.cfg, 'design_start_ctrl_std', 0.0)) > 0.0)
+        self._design_frozen = False
         self._resume_epoch = 0
         self.setup_env()
         self.env.seed(seed)
@@ -263,6 +269,7 @@ class BodyGenAgent(AgentPPO):
 
         """update networks"""
         t1 = time.time()
+        self._design_frozen = not self._update_design_started(epoch)
 
         if self._adam_warmup_left > 0:
             # ⭐ Bug 133: 空の Adam の最初の歩幅（学習率いっぱい）で終盤の方策が崩れるのを避ける。学習率 0 なら重みは動かず、m・v だけがたまる
@@ -293,6 +300,21 @@ class BodyGenAgent(AgentPPO):
         }
         return info
         
+    def _update_design_started(self, epoch):
+        """形の学習を始めてよいか（一度始めたら戻さない）。始めていない epoch は理由をログに出す（Bug 37: 効いたことを出力に）"""
+        if self._design_started:
+            return True
+        n0 = int(getattr(self.cfg, 'design_start_epoch', 0))
+        s0 = float(getattr(self.cfg, 'design_start_ctrl_std', 0.0))
+        std = float(self.policy_net.control_action_log_std.detach().exp().max().cpu())
+        ok = (epoch >= n0) and (s0 <= 0.0 or std <= s0)
+        if ok:
+            self._design_started = True
+            self.logger.info(f'⭐ 形の学習を始める: epoch {epoch}・制御の標準偏差 {std:.4f}（決まり: epoch ≥ {n0}・標準偏差 ≤ {s0:g}、研究方針 12-14）')
+        else:
+            self.logger.info(f'⭐ 形の学習を待つ（形の方策は更新しない、価値は更新する）: epoch {epoch}・制御の標準偏差 {std:.4f}（決まり: epoch ≥ {n0}・標準偏差 ≤ {s0:g}）')
+        return ok
+
     def _calibrate_ret_norm(self, states, next_states, rewards, next_terminations, next_dones,
                             design_masks, control_masks, next_design_masks, next_control_masks):
         """Bug 133: 収益の正規化の統計を持たない checkpoint から再開したとき、物差し（std）を推定して入れる。
@@ -589,6 +611,8 @@ class BodyGenAgent(AgentPPO):
                 
                 self.update_value(rndL_states, rndL_ret, update_list=['skel_trans', 'attr_trans'])
                 surr_loss, Ja, Jc, log_stackel = self.ppo_loss_stackelberg(rndL_states, rndL_actions, rndL_adv, rndL_fixlog, rndF_states, rndF_actions, rndF_adv, rndF_fixlog, flag_log=(leader_optim_num-1==j))
+                if self._design_frozen:
+                    continue   # ⭐ 形の学習を待つ間: 形の価値だけ更新し、形の方策（間接の項を含む）は動かさない（研究方針 12-14）
                 
                 # ----------------- Implicit gradient computation -----------------
                 theta1_params = self.para_mgr.get_param_tensors(self.policy_net, ['skel_trans', 'attr_trans'])
@@ -847,6 +871,11 @@ class BodyGenAgent(AgentPPO):
                 self.logger.info('⚠️ checkpoint に収益の正規化の統計が無い（Bug 133）。'
                                  + ('最初のバッチで価値の予測が実際の収益に合う物差しを推定して入れる（resume_ret_norm_calib=1）'
                                     if self._ret_norm_calib_pending else '空から測り直すので、終盤からの再開では価値の物差しがずれる'))
+        # ⭐ 研究方針 12-14: 形の学習を始めていた checkpoint から再開したら、待ちに戻さない
+        if model_cp.get('design_started') and not cfg.morph_prior and not cfg.control_prior and not getattr(cfg, 'reset_epoch', False):
+            if not self._design_started:
+                self.logger.info('⭐ checkpoint は形の学習を始めた後なので、待たずに続ける')
+            self._design_started = True
         # ⭐ Bug 133: オプティマイザの状態。転用（morph_prior・control_prior・reset_epoch）では読まない
         if cfg.morph_prior or cfg.control_prior or getattr(cfg, 'reset_epoch', False):
             pass
@@ -884,7 +913,9 @@ class BodyGenAgent(AgentPPO):
                             'optimizer_value': _state_to_cpu(self.optimizer_value.state_dict()),
                             # ⭐ Bug 133: 収益の正規化の統計（norm_return）。無いと再開で空から測り直し、価値の物差しがずれる
                             'design_ret_norm': _state_to_cpu(self.design_ret_norm.state_dict()) if self.design_ret_norm is not None else None,
-                            'control_ret_norm': _state_to_cpu(self.control_ret_norm.state_dict()) if self.control_ret_norm is not None else None}
+                            'control_ret_norm': _state_to_cpu(self.control_ret_norm.state_dict()) if self.control_ret_norm is not None else None,
+                            # ⭐ 研究方針 12-14: 形の学習を始めたか（再開で待ちに戻らないように）
+                            'design_started': self._design_started}
                 pickle.dump(model_cp, open(cp_path, 'wb'))
 
         cfg = self.cfg
