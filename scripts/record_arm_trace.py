@@ -22,6 +22,9 @@
   ⭐ TRACE_GEAR_OVERRIDE="g1,g2,…" で実行の間だけシミュレータのギア比を差し替える（観測は変えない。原因調べ用）
   ⭐ TRACE_RADIUS_OVERRIDE="11:0.0501,111:0.0466,…"（body 名:半径 m）で、設計の段の後にカプセルの半径だけを差し替えて
      質量・慣性ごとシミュレータを組み直す（観測の設計の値は変えない。2026-12-14、太さが効いているかの反実仮想）
+  ⭐ TRACE_TORQUE_CAP="c1,c2,…"（関節ごとの N·m。actuators_map の順。0 か空は上限を変えない）で、実行の間だけ
+     トルクの上限を下げる（ギア比・速度の上限・回転子の慣性は変えない。ctrlrange を ±c/ギア比 に狭め、CNOID_CTRL_CLIP=1 が切る）。
+     第2層の感度（系譜 9-371・9-375、2026-12-14）: 上限に張り付いた関節の上限を下げて成績が落ちるか
 
 ⚠️ **最適化後の形態を使うこと。** co-design はリンク長も太さも変えるので、
 XML の設計値でメッシュを並べると**学習結果と違う絵**になる。
@@ -185,6 +188,12 @@ STOCH = os.environ.get('TRACE_STOCHASTIC') == '1'
 # ⭐ TRACE_GEAR_OVERRIDE="g1,g2,...": 実行の間だけシミュレータのギア比を差し替える（観測は変えない。原因調べ用）
 _go = os.environ.get('TRACE_GEAR_OVERRIDE')
 GEAR_OVR = [float(v) for v in _go.split(',')] if _go else None
+# ⭐ TRACE_TORQUE_CAP="c1,c2,...": 実行の間だけトルクの上限を下げる（2026-12-14、第2層の感度。系譜 9-375）
+_tc = os.environ.get('TRACE_TORQUE_CAP')
+TORQUE_CAP = [float(v) if v.strip() else 0.0 for v in _tc.split(',')] if _tc else None
+if TORQUE_CAP is not None and os.environ.get('CNOID_CTRL_CLIP') != '1':
+    print('[trace] ⛔⛔ TRACE_TORQUE_CAP は CNOID_CTRL_CLIP=1 のときしか効かない（制御入力を ctrlrange で切らないので上限が掛からない）。止める', flush=True)
+    os._exit(2)
 if STOCH:
     print('[trace] ⭐ 確率的な行動で回す（学習中の探索と同じ。TRACE_STOCHASTIC=1）', flush=True)
 
@@ -222,6 +231,19 @@ for k in range(N_EP):
             for (_jn, _ai), _g in zip(_am.items(), GEAR_OVR):
                 _ai['gear'] = float(_g)
             print(f'[trace] ⭐ ギア比を差し替えた: {[round(a["gear"],1) for a in _am.values()]}', flush=True)
+        if in_exec and init is None and TORQUE_CAP is not None:
+            # ⭐ 2026-12-14（系譜 9-375）: トルクの上限だけを下げる。ctrlrange を ±cap/ギア比 にし、CNOID_CTRL_CLIP=1 が u を切る
+            _am = env._world.actuators_map
+            if len(TORQUE_CAP) != len(_am):
+                print(f'[trace] ⛔⛔ TRACE_TORQUE_CAP の数 {len(TORQUE_CAP)} が関節の数 {len(_am)} と違う。止める', flush=True)
+                os._exit(2)
+            for (_jn, _ai), _c in zip(_am.items(), TORQUE_CAP):
+                if _c > 0:
+                    _ai['ctrlrange'] = (-_c / abs(float(_ai['gear'])), _c / abs(float(_ai['gear'])))
+            if k == 0:
+                print('[trace] ⭐ トルクの上限を下げた（N·m ＝ ギア比 × ctrlrange の上限）: ' + ', '.join(
+                    f"{_jn}: gear {float(_ai['gear']):.1f} × {max(abs(x) for x in _ai['ctrlrange']):.4f} = {abs(float(_ai['gear'])) * max(abs(x) for x in _ai['ctrlrange']):.1f}"
+                    for _jn, _ai in _am.items()), flush=True)
         if in_exec and gear_eff is None:
             gear_eff = [float(a['gear']) for a in env._world.actuators_map.values()]
             if k == 0:
