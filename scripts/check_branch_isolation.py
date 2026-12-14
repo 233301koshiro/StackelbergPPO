@@ -65,7 +65,7 @@ MAIN_OK_RUNS = {
                                     'smoke_armA_p15', 'smoke_armA_p15_e11', 'smoke_armA170_p15_e11', 'smoke_armA_cfgcheck_p0', 'smoke_armA_cfgcheck_p0b', 'smoke_armA_cfgcheck_p15'}
                                  | {f'e2e_a1v_armA_p{m}_fl_vp_nxag{s}' for m in (0, 15) for s in ('', '_fz')}
                                  # 12-13: 荷物の 3 段の 15 kg の 6 本を 400 epoch へ延長（9-373 読み 73、元の launch_env をそのまま使う）と、その再開の試運転（Bug 133）
-                                 | {f'e2e_a1v_reach_p15_fl_z08_lt{s}_vp_nx{f}_e400{w}' for s in ('', '_s2', '_s3') for f in ('', '_fz') for w in ('', 'w', 's')} | {'smoke_designstart_p0', 'smoke_designstart_p0_b', 'smoke_armA90_p0', 'smoke_armA90_p15', 'smoke_armA90_p0_z'}
+                                 | {f'e2e_a1v_reach_p15_fl_z08_lt{s}_vp_nx{f}_e400{w}' for s in ('', '_s2', '_s3') for f in ('', '_fz') for w in ('', 'w', 's')} | {'smoke_designstart_p0', 'smoke_designstart_p0_b', 'smoke_armA90_p0', 'smoke_armA90_p15', 'smoke_armA90_p0_z'} | {f'e2e_a1v_armA90_p{m}_fl_vp_nxag{x}' for m in (0, 15) for x in ('_z', '_zds', '_fz')}
                                  | {'smoke_adamwarm_p15_s2', 'smoke_adamwarm_p15_s2_b', 'smoke_adamwarm_p15_s2_c'},
                                  '縦型の荷物の答え合わせ（系譜 9-370 読み 66、queue_1129_payload20.sh）は、可動域の書き戻しが荷重を受けないよう'
                                  '腕の main の run で可動域をトルクで掛けると 11-29 夜にユーザーが決めた。cfg の _pay10_fixlen は 9-366 の書き戻しの run と'
