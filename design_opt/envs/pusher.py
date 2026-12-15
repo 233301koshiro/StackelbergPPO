@@ -226,6 +226,14 @@ class PusherEnv(MujocoEnv, utils.EzPickle):
                 target_3d = np.array([target_x, target_y, target_z])
                 reach_dist = np.linalg.norm(self._arm_tip_pos - target_3d)
                 reward_fwd_cube = -reach_dist
+                # ⭐ 仮想の吸盤（2026-12-15、タスク設計と報酬関数.md「仮想の吸盤」）: `+reward_specs.suction_pick=[x,y,z]` のときだけ。
+                #   吸う前は「残りの道のり」−(|先端−P| + |P−B|)、吸った後は −|先端−B|。吸う瞬間に値がほぼ連続（ずれは吸う半径以内）。
+                #   ⚠️ 既定（指定なし）では何もしない＝既存の run と同じ
+                if self._suction_enabled():
+                    self._suction_update(target_3d)
+                    if not self._suction_on:
+                        _P = self._suction_pick
+                        reward_fwd_cube = -(np.linalg.norm(self._arm_tip_pos - _P) + np.linalg.norm(_P - target_3d))
                 reward_fwd_contact = 0.0
                 # ⭐⭐ 9-145: 障害物への食い込みを罰する。
                 #   ⚠️ **既定 0.0 なので、指定しない限り既存の run は一切変わらない。**
@@ -243,7 +251,10 @@ class PusherEnv(MujocoEnv, utils.EzPickle):
                 truncation = not (self.control_nsteps < self.cfg.done_condition.get('max_nsteps', 1000))
                 ob = self._get_obs()
                 reward_breakdown = np.array([reward_fwd_cube, -obstacle_pen])
-                return ob, reward, termination, truncation, {'use_transform_action': False, 'stage': 'execution', 'reward_ctrl': reward_ctrl, 'reward_breakdown': reward_breakdown}
+                _info = {'use_transform_action': False, 'stage': 'execution', 'reward_ctrl': reward_ctrl, 'reward_breakdown': reward_breakdown}
+                if self._suction_enabled():
+                    _info['suction_on'] = bool(self._suction_on)
+                return ob, reward, termination, truncation, _info
             elif use_target:
                 # 純粋な target PBRS（目標座標のみ）
                 reward_fwd_cube = target_pbrs
@@ -765,6 +776,85 @@ class PusherEnv(MujocoEnv, utils.EzPickle):
         root_joints = self.robot.bodies[0].joints
         return all(j.type != 'free' for j in root_joints)
 
+    # ------------------------------------------------------------------
+    # ⭐ 仮想の吸盤（2026-12-15、ユーザー「仮想的な吸盤を仮定して…距離が 1 センチ以内になったら先端に重さが追加される」→「進める」）
+    #   設計と確かめは タスク設計と報酬関数.md「仮想の吸盤」・`scripts/probe_suction_mass.py`・Bug 135。
+    #   `+reward_specs.suction_pick=[x,y,z]`（吸着点 P [m]）・`suction_mass`（荷物 [kg]）・`suction_radius`（既定 0.01 m）・
+    #   `suction_max_speed`（先端の速さの上限、既定 0.05 m/s。質量だけ書き換えると速さが保たれ ½ m v² を足すので、ほぼ止まって吸う）。
+    #   荷物は xml_robot の `payload_mass` と同じく、先端のリンクのカプセルの先端に点質量で足す（平行軸の定理）。
+    #   吸ったら話の終わりまで離さない。Choreonoid のときだけ（MuJoCo では止める）。
+    def _suction_enabled(self):
+        return self.cfg.reward_specs.get('suction_pick') is not None
+
+    def _suction_reset(self):
+        rs = self.cfg.reward_specs
+        if not hasattr(self, '_suction_pick'):
+            w = getattr(self, '_world', None)
+            if w is None or not hasattr(w, 'set_link_inertia'):
+                raise RuntimeError('仮想の吸盤（suction_pick）は Choreonoid でしか使えない（USE_CHOREONOID=1）')
+            self._suction_pick = np.asarray(list(rs.get('suction_pick')), float)
+            self._suction_mass = float(rs.get('suction_mass', 0.0))
+            self._suction_radius = float(rs.get('suction_radius', 0.01))
+            self._suction_vmax = float(rs.get('suction_max_speed', 0.05))
+            if self._suction_pick.shape != (3,) or self._suction_mass <= 0:
+                raise ValueError(f'suction_pick は 3 つ・suction_mass は正: {self._suction_pick} / {self._suction_mass}')
+            if float(getattr(self.cfg, 'robot_cfg', {}).get('payload_mass', 0.0) or 0.0) > 0:
+                raise ValueError('仮想の吸盤と robot.payload_mass は同時に使わない（荷物が二重になる）。cfg は荷物 0 のものを使う')
+            print(f'[suction] ⭐ 仮想の吸盤を使う: 吸着点 P {self._suction_pick.tolist()}・荷物 {self._suction_mass} kg・'
+                  f'半径 {self._suction_radius} m・先端の速さ {self._suction_vmax} m/s 以下で吸う', flush=True)
+            self._suction_n = [0, 0]                         # 話の数, 吸った話の数（効いたことを出す、⑤-3-2）
+        if getattr(self, '_suction_on', False) and getattr(self, '_suction_saved', None) is not None:
+            # 体が作り直されていない（質量が自分の書いた値のまま）ときだけ元へ戻す。作り直された体には、
+            # 形（太さ）が変わっていれば別の質量が入っているので、前の話の値を書かない
+            name, m, c, I, m_set = self._suction_saved
+            try:
+                if abs(self._world.get_link_inertia(name)[0] - m_set) < 1e-9:
+                    self._world.set_link_inertia(name, m, c, I)
+            except Exception:
+                self._report_swallowed('suction / 質量を元へ戻す', '次の話が荷物を持ったまま始まるおそれ')
+        if getattr(self, '_suction_ran', False):            # 実行の段を通った話だけ数える
+            self._suction_n[0] += 1
+            self._suction_n[1] += int(getattr(self, '_suction_on', False))
+            if self._suction_n[0] in (1, 10, 100) or self._suction_n[0] % 1000 == 0:
+                print(f'[suction] 吸った話 {self._suction_n[1]} / {self._suction_n[0]}', flush=True)
+        self._suction_on = False
+        self._suction_saved = None
+        self._suction_step = None
+        self._suction_ran = False
+
+    def _suction_update(self, target_3d):
+        tip = np.asarray(self._arm_tip_pos, float)
+        prev = getattr(self, '_suction_prev_tip', None)
+        speed = float(np.linalg.norm(tip - prev) / self.dt) if prev is not None else float('inf')
+        self._suction_prev_tip = tip.copy()
+        self._suction_ran = True
+        if self._suction_on:
+            return
+        d = float(np.linalg.norm(tip - self._suction_pick))
+        if d > self._suction_radius or speed > self._suction_vmax:
+            return
+        body = self.robot.bodies[-1]
+        caps = [g for g in body.geoms if g.type == 'capsule']
+        r_p = np.asarray(caps[0].end - body.pos, float) if caps else np.zeros(3)
+        m0, c0, I0 = self._world.get_link_inertia(body.name)
+        mp = self._suction_mass
+        m2 = m0 + mp
+        c2 = (m0 * c0 + mp * r_p) / m2
+        def _shift(mass, v):
+            return mass * (np.dot(v, v) * np.eye(3) - np.outer(v, v))
+        I2 = I0 + _shift(m0, c0 - c2) + _shift(mp, r_p - c2)
+        self._world.set_link_inertia(body.name, m2, c2, I2)
+        self._suction_saved = (body.name, m0, c0, I0, m2)
+        self._suction_on = True
+        self._suction_step = int(self.control_nsteps)
+        if not getattr(self, '_suction_said', False):
+            m_now = self._world.get_link_inertia(body.name)[0]
+            print(f'[suction] ⭐ 吸った（この worker で最初）: step {self._suction_step}・P との距離 {d * 1000:.1f} mm・先端の速さ {speed:.3f} m/s・'
+                  f'先端のリンク {body.name} の質量 {m0:.4f} → {m_now:.4f} kg・重心 {np.round(c0, 4).tolist()} → {np.round(c2, 4).tolist()}・'
+                  f'荷物の点 {np.round(r_p, 4).tolist()}（先端の骨 {np.round(np.asarray(body.bone_offset, float), 4).tolist() if body.bone_offset is not None else None}）・'
+                  f'B までの距離 {np.linalg.norm(tip - target_3d):.3f} m', flush=True)
+            self._suction_said = True
+
     @property
     def _arm_tip_pos(self):
         """Arm tip position for contact reward / obs. Falls back through bodies from
@@ -802,7 +892,10 @@ class PusherEnv(MujocoEnv, utils.EzPickle):
                 relative_dis = self.get_body_com("cube") - self._arm_tip_pos
                 if self.is_fixed_base:
                     # fixed base: no free joint state; fill with zeros to keep 17-dim structure
-                    obs_i = [np.zeros(11), relative_dis, np.zeros(3)]
+                    _flag = np.zeros(3)
+                    if self._suction_enabled():
+                        _flag[0] = float(getattr(self, '_suction_on', False))   # ⭐ 仮想の吸盤: 吸ったか（使っていなかった 0 の枠に入れる。次元は変えない）
+                    obs_i = [np.zeros(11), relative_dis, _flag]
                 else:
                     obs_i = [self.data.qpos[2:7], qvel[:6], relative_dis, np.zeros(3)]
             else:
@@ -1414,7 +1507,11 @@ class PusherEnv(MujocoEnv, utils.EzPickle):
         qvel[cube_x_idx]     = 0.0  # cube_slide (x)
         qvel[cube_x_idx + 1] = 0.0  # cube_slide2 (y)
 
+        if self._suction_enabled():
+            self._suction_reset()
         self.set_state(qpos, qvel)
+        if self._suction_enabled():
+            self._suction_prev_tip = np.asarray(self._arm_tip_pos, float).copy()
 
     def reset_robot(self):
         del self.robot

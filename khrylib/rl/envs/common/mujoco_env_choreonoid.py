@@ -1955,6 +1955,27 @@ class ChoreonoidSimWorld:
             sp[2] = float(sp[0].q)
         return _get_state_dict(self._sim_body_entries)
 
+    def _robot_link(self, link_name):
+        b = self._sim_body_entries[0][0].body()
+        for k in range(b.numLinks):
+            if b.link(k).name == link_name:
+                return b.link(k)
+        raise KeyError(f'腕のリンク {link_name} が無い')
+
+    def get_link_inertia(self, link_name):
+        """シミュレーション中の腕のリンクの (質量, 重心〔局所〕, 重心まわりの慣性〔局所〕)。"""
+        L = self._robot_link(link_name)
+        return float(L.m), np.asarray(L.c, float).copy(), np.asarray(L.I, float).copy()
+
+    def set_link_inertia(self, link_name, m, c, I):
+        """⭐ 仮想の吸盤（2026-12-15、タスク設計と報酬関数.md「仮想の吸盤」）: 話の途中でリンクの質量・重心・慣性を書き換える。
+        AIST の ABM は毎 tick これを読み直す（`probe_suction_mass.py` の (a) で、XML に書いた質量と 2 秒で 0.0005° 以内）。
+        ⚠️ 書いた後の 1 tick は書く前の量で加速度が出る（Bug 135）。reset でシミュレーション用の体が作り直されると元に戻る（同 (b)）。"""
+        L = self._robot_link(link_name)
+        L.setMass(float(m))
+        L.setCenterOfMass(np.asarray(c, float))
+        L.setInertia(np.asarray(I, float))
+
 
 # ---------------------------------------------------------------------------
 # Public ChoreonoidEnv  (MujocoEnv-compatible public API)
