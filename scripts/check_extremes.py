@@ -36,10 +36,14 @@ TOL = 0.99          # 可動域のこの割合を超えたら「張り付き」�
 
 
 def limits(xml_name):
-    """その XML の境界: cube の slide 可動域と、worldbody 直下の壁 geom。
+    """その XML の境界: cube の slide 可動域と、壁（箱の geom）。
 
+    壁は 2 か所から拾う: ① worldbody 直下の geom ② worldbody 直下の関節の無い body の中の geom（位置は body ＋ geom）。
     ⚠️ **worldbody 直下の geom は Choreonoid の物理には存在しない**（9-98）。
-    それでも出すのは、**存在しない壁を越えていること自体が症状**だからである。
+    それでも ① を出すのは、**存在しない壁を越えていること自体が症状**だからである。
+    ⛔ 2026-12-17（Bug 136、系譜 9-377）: 以前は ① だけを見ていた。9-98 で壁を body の中へ移した後のホッケー
+    （`e2e_hockey_easy_phys_*` など）では壁の一覧が空になり、壁の検査が黙って抜けていた。
+    回転（quat・euler・axisangle・xyaxes・zaxis）を持つ body・geom は軸平行の箱として扱えないので数えず、名前を返す。
     """
     t = ET.parse(ROOT / 'assets' / 'mujoco_envs' / f'{xml_name}.xml')
     slide = {}
@@ -52,11 +56,26 @@ def limits(xml_name):
     cb = [b for b in t.iter('body') if b.get('name') == 'cube']
     slide['_origin'] = np.array([float(x) for x in cb[0].get('pos', '0 0 0').split()]) if cb else None
     walls = []
+    rot = ('quat', 'euler', 'axisangle', 'xyaxes', 'zaxis')
     for g in t.findall('worldbody/geom'):
         if g.get('type') == 'box' and g.get('size') and g.get('pos'):
             p = np.array([float(x) for x in g.get('pos').split()])
             s = np.array([float(x) for x in g.get('size').split()])
             walls.append((g.get('name') or '(no-name)', p, s))
+    for b in t.findall('worldbody/body'):
+        if b.find('joint') is not None or b.find('freejoint') is not None:
+            continue                                    # 動く body（腕・cube）は壁ではない
+        bp = np.array([float(x) for x in b.get('pos', '0 0 0').split()])
+        for g in b.findall('geom'):
+            if g.get('type') != 'box' or not g.get('size'):
+                continue
+            name = g.get('name') or b.get('name') or '(no-name)'
+            if any(b.get(k) for k in rot) or any(g.get(k) for k in rot):
+                walls.append((name, None, None))        # 回転した箱は数えない（下で名前だけ出す）
+                continue
+            gp = np.array([float(x) for x in g.get('pos', '0 0 0').split()])
+            s = np.array([float(x) for x in g.get('size').split()])
+            walls.append((name, bp + gp, s))
     return slide, walls
 
 
@@ -114,8 +133,11 @@ def check(run, quiet=False):
                     flags.append(f'cube が {key} の{side} {bound:g} に達した（{v:.2f}、話 {e}、{n} step）')
     # 2. 腕が壁の内部へ入っていないか（9-80）
     for name, p, s in walls:
-        out = (np.abs(pts[:, :, :3] - p) > s).all(axis=2)   # 3 軸とも箱の外
-        n_in = int((~out).sum())
+        if p is None:
+            flags.append(f'壁 `{name}` は回転しているので検査していない（Bug 136）')
+            continue
+        out = (np.abs(pts[:, :, :3] - p) > s).any(axis=2)   # どれか 1 軸で箱の外なら外（⛔ 2026-12-17: 以前は all で「3 軸とも外」を外とし、1 軸でも箱の幅に入れば内部と数えていた。Bug 136）
+        n_in = int((~out & np.isfinite(pts[:, :, :3]).all(axis=2)).sum())   # NaN の標本は内部と数えない（Bug 68 の検査が別に拾う）
         if n_in:
             flags.append(f'腕が壁 `{name}` の内部に延べ {n_in} 標本入った')
     # 3. 対象物が初期位置から動いていない（接触が効いていない疑い）
