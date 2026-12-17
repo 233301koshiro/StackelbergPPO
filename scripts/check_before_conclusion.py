@@ -522,6 +522,8 @@ COMPARISONS = [
     ('設計空間の直し 対 元 押し 長腕 seed2（9-362）', ['tripo_pjp_long_phys_s3_vp_nxagv', 'tripo_pjp_long_phys_s3_vp'], NX362),
     ('設計空間の直し 対 元 到達 中腕 seed2（9-362）', ['tripo_pj_mid_phys_s3_nxagv', 'tripo_pj_mid_phys_s3'], NX362),
     ('設計空間の直し 対 元 到達 長腕 seed2（9-362）', ['tripo_pj_long_phys_s3_nxagv', 'tripo_pj_long_phys_s3'], NX362),
+    # ⭐ 読み 76（12-17、系譜 9-373）: 旋回 90°・0 kg の seed 1 で、補正なしと補正あり（待たせる）を比べる。run 名の _s2 は途中にあるので _split_seed は拾わない
+    ('旋回 90° 0 kg 補正なし 対 補正あり待たせる seed 1（読み 76）', ['e2e_a1v_armA90_p0_fl_s2_vp_nxag_fz', 'e2e_a1v_armA90_p0_fl_s2_vp_nxag_zds'], {'robot_param_scale', 'design_start_ctrl_std'}),
 ]
 # 到達 対 押しでも同じでなければならないキー
 COMMON = {'reward_specs.ctrl_cost_coeff', 'fix_base', 'robot_param_scale', 'fix_skeleton',
