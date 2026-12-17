@@ -1,0 +1,38 @@
+あなたは、強化学習とロボットシミュレーション（Choreonoid、MuJoCo 形式の XML を変換して使う）のコードレビュアーです。
+GitHub の公開リポジトリ https://github.com/233301koshiro/StackelbergPPO （ブランチ main）を読んで、
+エアホッケー課題の環境に「まだ残っていて、検証すべきバグ」を洗い出してください。
+私は修士論文を書いている学生で、実装は AI（Claude）と一緒に進めています。同じ AI が書いて同じ AI が点検しているので、見落としがあるはずです。
+
+## 課題
+縦型 4 関節の腕（根元固定）でパックを打ち、壁か中央の板で跳ね返してゴールへ入れる。腕の形（ギア比・太さ）と方策を同時に学習する（Stackelberg PPO）。
+
+## 最後に回した run の設定（これを基準に見てください）
+- 起動の上書き: cfg=pusher_tripo_v3_reallen, xml_name=e2e_hockey_easy_phys_arm171, max_epoch_num=200, fix_skeleton=true, +robot_param_scale=1,
+  +env_specs.cube_y_noise=0.25, +env_specs.arm_safe_init=true, +env_specs.arm_init_clear_y=0.45, +env_specs.arm_init_pitch_search=true,
+  +env_specs.arm_init_after_noise=true, +env_specs.init_contact_all_links=true, +env_specs.arm_init_box_gap=true, +env_specs.arm_init_margin=0.10,
+  +env_specs.floor_by_surface=true, +reward_specs.use_target_reward=true, +reward_specs.target_x=1.55, +reward_specs.target_y=0.0,
+  +reward_specs.contact_weight=0, +reward_specs.ctrl_cost_coeff=0, +reward_specs.init_contact_penalty=1.0, +fix_base=true, +env_specs.init_self_contact=true
+- 環境変数: CNOID_SELF_COLLISION=1, CNOID_CULLING_DEPTH=1.0, CNOID_CTRL_CLIP=1, CNOID_HINGE_DAMP_TORQUE=1, CNOID_JOINT_MAX_VEL=3.1416,
+  CNOID_JOINT_MAX_VEL_STRICT=1, CNOID_TICK_SYNC=1, HOCKEY_WALL_RESTITUTION=0.75, HOCKEY_ARM_BLOCK=3d_axis
+- 結果: 4 seed で 20 話ずつのゴールが 7・1・1・4
+
+## 読む場所
+- 起動: scripts/queue_hockey_axis.sh（上の設定で 2 seed を起動したキュー）
+- 環境: design_opt/envs/pusher.py（ホッケーの分岐）、khrylib/rl/envs/common/mujoco_env_choreonoid.py（壁の反射・腕の壁ブロック・初期姿勢の探索・速度の上限など）
+- モデル: assets/mujoco_envs/e2e_hockey_easy_phys_arm171.xml、台の生成 scripts/make_hockey_court_xml.py、設定 design_opt/cfg/pusher_tripo_v3_reallen.yml
+- 判定と検査: scripts/judge_hockey_goal.py（20 話でゴールを数える）、scripts/check_invariants.py、scripts/hockey_bounce_ratio.py、scripts/check_extremes.py
+- これまでのバグの記録: docs/デバッグ戦記.md の Bug 39・54・55・62・68・69・70・71・78・79・81・122
+- 実験の記録: docs/研究応用/台帳/実験系譜.md の 9-263・9-309・9-311・9-318（ファイルが大きいので「9-311.」などで検索してください）
+
+## 既に分かっていて直していないもの（これ以外を探してください。下の点が誤りだと思う場合は指摘してください）
+1. 腕の壁ブロック 3d_axis は骨の中心線だけを見て、カプセルの表面が壁の上面より下にかかる（9-311・9-318、Bug 81）。学習中に何回差し戻しているかは測っていない
+2. パックのスライド関節の下限 x = 0.20 が見えない壁になり、跳ね返ったパックを打ち直せる（9-263 ⑦）
+3. 壁の反射だけ速度を手で上書きし、他の接触は既定の反発と摩擦。CNOID_TICK_SYNC を外すとほとんど動かない原因は未解明。ep39 の NaN、速い衝突で 1 step だけ 37 mm めり込む
+4. ゴール率の 20 話の軌跡は不変条件の自動検査を通らない（Bug 78 の原因 ③）。プレー中の床への沈み込み、120° を超える折り返しの姿勢が残る
+5. 報酬はパックとゴールの距離だけを見るので、壁で跳ね返すことを保証しない（13 話中 1 話は直接入った）
+
+## 答え方
+- 疑わしい点ごとに: ① ファイルと行（または関数名）② 何が起きると思うか ③ そう考えた根拠（コードのどこを読んだか）④ いちばん安い確かめ方（ログ・再生・小さなプローブ）⑤ 確信の度合い
+- コードを読んで確かめたことと、推測を分けてください。読めなかったファイルがあれば「読めなかった」と書いてください
+- 既知のバグ（上の 1〜5 とデバッグ戦記）と同じものなら、その番号を添えてください
+- 重要な順（ゴールの数や判定を変えうるもの → 見かけだけのもの）に並べてください
