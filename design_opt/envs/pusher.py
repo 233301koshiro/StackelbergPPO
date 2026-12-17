@@ -467,8 +467,13 @@ class PusherEnv(MujocoEnv, utils.EzPickle):
         arm_rad   = self._get_max_arm_radius()
         margin    = float(self.env_specs.get('init_contact_margin', 0.03))   # 安全マージン。⭐ 9-328: 1/5 の腕（軸6）は × k（スケール表 M4）。既定は従来の 0.03
         thresh    = cube_half + arm_rad + margin
-        if (abs(tip_xy[0] - cube_xy[0]) < thresh and
-                abs(tip_xy[1] - cube_xy[1]) < thresh):
+        # ⛔ 2026-12-17（Bug 137、系譜 9-378）: この先端の判定は xy だけを見て高さを見ない。縦型の腕（ホッケー）では
+        #   先端がパックの 0.28 m 上にあっても「接触」として 1 step でペナルティ終了していた（今の設定の試運転で 58 話中 5 話）。
+        #   閾値は腕の最大半径で広がるので、補正ありでは太い形ほど罰を受ける偏りになる。
+        #   `init_contact_all_links` が真なら、下の 3 次元の判定が先端のリンクも含めて見るので、xy の判定は使わない。
+        if (not self.env_specs.get('init_contact_all_links', False)
+                and abs(tip_xy[0] - cube_xy[0]) < thresh
+                and abs(tip_xy[1] - cube_xy[1]) < thresh):
             return True
         # ⭐⭐⭐ 9-219: **全リンク**とパックの重なりも見る（`init_contact_all_links`、既定は無効）。
         #   ⛔⛔ 旧は先端しか見ず、**途中のリンクとの重なりを素通りしていた**（9-218）。
