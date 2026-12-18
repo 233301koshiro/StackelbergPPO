@@ -230,6 +230,9 @@ def _walls(d, xml):
     inner = float(side[0].get('pos').split()[1]) - float(side[0].find('geom').get('size').split()[1])
     # 壁の上端。腕の表面（点の z − 半径）がこれより上なら壁の上空を通っただけで、壁には入っていない（_blk3d は z 0.31 以上で越えていた）
     top = float(side[0].get('pos').split()[2]) + float(side[0].find('geom').get('size').split()[2])
+    # Bug 138: 側壁が x のどこからどこまであるか。腕は根本（x 0）の近くで |y| > 内面に出ても、壁より手前なら壁に入っていない
+    wx = float(side[0].get('pos').split()[0]); wsx = float(side[0].find('geom').get('size').split()[0])
+    x0, x1 = wx - wsx, wx + wsx
     _, half, _ = cube_half(xml)
     py = max(float(np.abs(np.asarray(c, float)[:, 1]).max()) for c in d['ep_cubes'])
     ty = over = 0.0
@@ -238,6 +241,7 @@ def _walls(d, xml):
         tip = (xp + np.einsum('tlij,lj->tli', xm, bo))[:, 1:]
         ay = np.abs(tip[:, :, 1])
         below = tip[:, :, 2] - rad[None, 1:] < top
+        below &= (tip[:, :, 0] + rad[None, 1:] > x0 + 0.02) & (tip[:, :, 0] - rad[None, 1:] < x1 - 0.02)   # Bug 138。y と同じ 2 cm の許し
         ty = max(ty, float(np.where(below, ay, 0.0).max()))
         over = max(over, float(np.where(below, 0.0, ay).max()))
     bad = []
