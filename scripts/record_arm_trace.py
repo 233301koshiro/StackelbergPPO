@@ -221,6 +221,9 @@ for k in range(N_EP):
     u_abs = []             # ⭐ 9-240: 実行フェーズの step ごとの |制御入力| の最大（ctrlrange ±1 を超えるか）
     obs_pen = []           # ⭐ 2026-12-18（系譜 9-380 の ⑤）: 実行フェーズの step ごとの障害物への食い込み [m]（env の info['obstacle_pen_m']。
                            #   仮想の仕切り・太さ・途中の姿勢を env と同じ式で測った値。減点を使わない run は nan）
+    tilt = []              # ⭐ 2026-12-18（系譜 9-380 の ②）: 実行フェーズの step ごとの先端の傾き [deg]（env の info['tilt_deg']。
+                           #   運び始めに鉛直だった向きからの傾き。傾きの制約を使わない run は nan）。こぼれた step は info['spilled']
+    spilled = False
     u_vec = []             # ⭐ 9-360: 実行フェーズの step ごとの関節ごとの制御入力（トルク ＝ clip(u) × ギア比、actuators_map の順）
     gear_eff = None        # ⭐ 9-360: 実行に入った時点のシミュレータのギア比（差し替え後の値）
     init = None       # ⭐ 9-218: execution に入った瞬間（最初の step の前）の腕とパック
@@ -282,6 +285,9 @@ for k in range(N_EP):
         r_tot += float(reward); r_ctrl += float(info.get('reward_ctrl', 0.0))
         if in_exec:
             obs_pen.append(float(info.get('obstacle_pen_m', np.nan)))
+            _t = info.get('tilt_deg')
+            tilt.append(np.nan if _t is None else float(_t))
+            spilled = spilled or bool(info.get('spilled', False))
 
         if in_exec:
             if shape is None:
@@ -319,7 +325,7 @@ for k in range(N_EP):
             break
     if k >= SKIP:
         eps.append((np.array(xpos), np.array(xmat), np.array(cube), init, shape, (r_tot, r_ctrl), np.array(u_abs),
-                    np.array(u_vec), gear_eff, np.array(obs_pen)))
+                    np.array(u_vec), gear_eff, np.array(obs_pen), np.array(tilt), spilled))
     print(f'[trace] 話 {k+1}/{N_EP}  step={len(xpos)}  '
           f'{"⭐ 採用" if k >= SKIP else "捨てる（TRACE_SKIP 指定）"}', flush=True)
 
@@ -375,7 +381,10 @@ np.savez_compressed(out, replay_env=json.dumps(REPLAY_ENV),
                     ep_ctrl=np.array([e[7] for e in eps], dtype=object),
                     ep_gear_eff=np.array([e[8] for e in eps], dtype=object),
                     # ⭐ 2026-12-18（系譜 9-380 の ⑤）: step ごとの障害物への食い込み [m]（`judge_virtual_wall.py` が読む）
-                    ep_obs_pen=np.array([e[9] for e in eps], dtype=object))
+                    ep_obs_pen=np.array([e[9] for e in eps], dtype=object),
+                    # ⭐ 2026-12-18（系譜 9-380 の ②）: step ごとの先端の傾き [deg] と、話がこぼれて終わったか（`judge_tilt_carry.py` が読む）
+                    ep_tilt=np.array([e[10] for e in eps], dtype=object),
+                    ep_spilled=np.array([e[11] for e in eps]))
 
 print(f'[trace] {restore_dir} ckpt={checkpoint}')
 print(f'[trace] リンク: {names}')
