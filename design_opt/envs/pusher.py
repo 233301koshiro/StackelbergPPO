@@ -254,6 +254,23 @@ class PusherEnv(MujocoEnv, utils.EzPickle):
                 _info = {'use_transform_action': False, 'stage': 'execution', 'reward_ctrl': reward_ctrl, 'reward_breakdown': reward_breakdown}
                 if self._suction_enabled():
                     _info['suction_on'] = bool(self._suction_on)
+                # ⭐ 傾きの制約（こぼさずに運ぶ、2026-12-18、系譜 9-380 の ②）: `+reward_specs.tilt_max_deg=θ` のときだけ。
+                #   運び始め（吸盤なら吸った時、そうでなければ実行の段の始め）に鉛直だった向きが θ を超えて傾いたら、
+                #   こぼれたとして話を終え、残りの step はこぼれた所の距離（reward_fwd）で埋める。新しい係数は無い。
+                #   埋めないと、報酬が負なので早く終わるほど得になり、こぼすことを覚える。⚠️ 既定（指定なし）では何もしない
+                if self.cfg.reward_specs.get('tilt_max_deg') is not None:
+                    tilt = self._tilt_now()
+                    _info['tilt_deg'] = tilt
+                    if tilt is not None and tilt > float(self.cfg.reward_specs.get('tilt_max_deg')) and not termination:
+                        rest = max(0, int(self.cfg.done_condition.get('max_nsteps', 1000)) - int(self.control_nsteps))
+                        reward = reward + rest * reward_fwd * self.cfg.reward_specs.get('exec_reward_scale', 1.0)
+                        termination = True
+                        _info['spilled'] = True
+                        self._tilt_spilled = True
+                        if not getattr(self, '_tilt_said', False):
+                            print(f'[tilt] ⭐ こぼれた（この worker で最初）: step {self.control_nsteps}・傾き {tilt:.1f}° ＞ '
+                                  f'{self.cfg.reward_specs.get("tilt_max_deg")}°・残り {rest} step を距離 {-reward_fwd:.3f} で埋めた', flush=True)
+                            self._tilt_said = True
                 return ob, reward, termination, truncation, _info
             elif use_target:
                 # 純粋な target PBRS（目標座標のみ）
@@ -838,6 +855,42 @@ class PusherEnv(MujocoEnv, utils.EzPickle):
         self._suction_step = None
         self._suction_ran = False
 
+    # ------------------------------------------------------------------
+    # ⭐ 傾きの制約（こぼさずに運ぶ、2026-12-18、系譜 9-380 の ②、タスク設計と報酬関数.md「傾きの制約」）
+    #   量: 先端のリンクの回転 R(t) で、運び始めに鉛直だった向き u = R(0)ᵀ ẑ の傾き acos(ẑ · R(t) u) [deg]。
+    def _tilt_tip_R(self):
+        name = self.robot.bodies[-1].name
+        return np.asarray(self._body_xmat.get(name, np.eye(3)), float).reshape(3, 3)
+
+    def _tilt_set_ref(self):
+        if self.cfg.reward_specs.get('tilt_max_deg') is None:
+            return
+        self._tilt_u = self._tilt_tip_R().T @ np.array([0.0, 0.0, 1.0])
+
+    def _tilt_now(self):
+        u = getattr(self, '_tilt_u', None)
+        if u is None:
+            return None
+        up = self._tilt_tip_R() @ u
+        return float(np.degrees(np.arccos(np.clip(up[2], -1.0, 1.0))))
+
+    def _tilt_reset(self):
+        if not getattr(self, '_tilt_announced', False):
+            print(f'[tilt] ⭐ 傾きの制約を使う: {self.cfg.reward_specs.get("tilt_max_deg")}° を超えたらこぼれたとして話を終え、'
+                  f'残りの step をその時の距離で埋める（基準は' + ('吸った時の姿勢' if self._suction_enabled() else '実行の段の始めの姿勢') + '）', flush=True)
+            self._tilt_announced = True
+            self._tilt_n = [0, 0]
+        if getattr(self, '_tilt_counted', False):
+            self._tilt_n[0] += 1
+            self._tilt_n[1] += int(getattr(self, '_tilt_spilled', False))
+            if self._tilt_n[0] in (1, 10, 100) or self._tilt_n[0] % 1000 == 0:
+                print(f'[tilt] こぼれた話 {self._tilt_n[1]} / {self._tilt_n[0]}', flush=True)
+        self._tilt_spilled = False
+        self._tilt_counted = self.stage == 'execution'
+        self._tilt_u = None
+        if not self._suction_enabled():
+            self._tilt_set_ref()
+
     def _suction_P(self):
         """吸着点の今の位置。止まった P（既定）ならそのまま、動く P なら P + v·t（t は実行の段の経過時間）。"""
         if not getattr(self, '_suction_moving', False):
@@ -871,6 +924,7 @@ class PusherEnv(MujocoEnv, utils.EzPickle):
         self._suction_saved = (body.name, m0, c0, I0, m2)
         self._suction_on = True
         self._suction_step = int(self.control_nsteps)
+        self._tilt_set_ref()            # 傾きの制約は吸った時の姿勢から測る（指定が無ければ何もしない）
         if not getattr(self, '_suction_said', False):
             m_now = self._world.get_link_inertia(body.name)[0]
             print(f'[suction] ⭐ 吸った（この worker で最初）: step {self._suction_step}・P との距離 {d * 1000:.1f} mm・先端の速さ {speed:.3f} m/s・'
@@ -1540,6 +1594,8 @@ class PusherEnv(MujocoEnv, utils.EzPickle):
         self.set_state(qpos, qvel)
         if self._suction_enabled():
             self._suction_prev_tip = np.asarray(self._arm_tip_pos, float).copy()
+        if self.cfg.reward_specs.get('tilt_max_deg') is not None:
+            self._tilt_reset()
 
     def reset_robot(self):
         del self.robot
