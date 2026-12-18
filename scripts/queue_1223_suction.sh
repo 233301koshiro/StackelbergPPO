@@ -10,7 +10,7 @@
 #     0 話なら relax（3 cm・0.1 m/s）。起動の引数で必ずどちらかを指定する（指定が無ければ起動しない）。
 #       bash scripts/queue_1223_suction.sh keep   または   bash scripts/queue_1223_suction.sh relax
 #     relax の run は名前に r3 を付ける（suc15r3・conv15r3）。
-#   合否: best の全 5 話で「吸った、かつ最後の 1 秒ずっと B から 35.5 mm 以内」（判定の道具は本番の完走までに用意する）。
+#   合否: best の全 5 話で「吸った、かつ最後の 1 秒ずっと B から 35.5 mm 以内」（scripts/judge_suction_carry.py）。
 #   ⭐ queue_1222_tilt.sh（こぼさずに運ぶ）が起動を終えてから、2 本の枠が空いたら起動する。先のキューは書き換えない。
 set -u
 MODE=${1:-}

@@ -224,6 +224,8 @@ for k in range(N_EP):
     tilt = []              # ⭐ 2026-12-18（系譜 9-380 の ②）: 実行フェーズの step ごとの先端の傾き [deg]（env の info['tilt_deg']。
                            #   運び始めに鉛直だった向きからの傾き。傾きの制約を使わない run は nan）。こぼれた step は info['spilled']
     spilled = False
+    suc = []               # ⭐ 2026-12-18（系譜 9-380 の ①③）: 実行フェーズの step ごとに吸盤が荷物を吸っているか（env の info['suction_on']。
+                           #   吸盤を使わない run は -1）
     u_vec = []             # ⭐ 9-360: 実行フェーズの step ごとの関節ごとの制御入力（トルク ＝ clip(u) × ギア比、actuators_map の順）
     gear_eff = None        # ⭐ 9-360: 実行に入った時点のシミュレータのギア比（差し替え後の値）
     init = None       # ⭐ 9-218: execution に入った瞬間（最初の step の前）の腕とパック
@@ -288,6 +290,7 @@ for k in range(N_EP):
             _t = info.get('tilt_deg')
             tilt.append(np.nan if _t is None else float(_t))
             spilled = spilled or bool(info.get('spilled', False))
+            suc.append(int(info['suction_on']) if 'suction_on' in info else -1)
 
         if in_exec:
             if shape is None:
@@ -325,7 +328,7 @@ for k in range(N_EP):
             break
     if k >= SKIP:
         eps.append((np.array(xpos), np.array(xmat), np.array(cube), init, shape, (r_tot, r_ctrl), np.array(u_abs),
-                    np.array(u_vec), gear_eff, np.array(obs_pen), np.array(tilt), spilled))
+                    np.array(u_vec), gear_eff, np.array(obs_pen), np.array(tilt), spilled, np.array(suc)))
     print(f'[trace] 話 {k+1}/{N_EP}  step={len(xpos)}  '
           f'{"⭐ 採用" if k >= SKIP else "捨てる（TRACE_SKIP 指定）"}', flush=True)
 
@@ -384,7 +387,9 @@ np.savez_compressed(out, replay_env=json.dumps(REPLAY_ENV),
                     ep_obs_pen=np.array([e[9] for e in eps], dtype=object),
                     # ⭐ 2026-12-18（系譜 9-380 の ②）: step ごとの先端の傾き [deg] と、話がこぼれて終わったか（`judge_tilt_carry.py` が読む）
                     ep_tilt=np.array([e[10] for e in eps], dtype=object),
-                    ep_spilled=np.array([e[11] for e in eps]))
+                    ep_spilled=np.array([e[11] for e in eps]),
+                    # ⭐ 2026-12-18（系譜 9-380 の ①③）: step ごとに吸っているか（1/0、吸盤なしは -1。`judge_suction_carry.py` が読む）
+                    ep_suction=np.array([e[12] for e in eps], dtype=object))
 
 print(f'[trace] {restore_dir} ckpt={checkpoint}')
 print(f'[trace] リンク: {names}')
