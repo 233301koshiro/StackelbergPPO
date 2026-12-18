@@ -254,6 +254,8 @@ class PusherEnv(MujocoEnv, utils.EzPickle):
                 _info = {'use_transform_action': False, 'stage': 'execution', 'reward_ctrl': reward_ctrl, 'reward_breakdown': reward_breakdown}
                 if self._suction_enabled():
                     _info['suction_on'] = bool(self._suction_on)
+                if obs_scale > 0.0:
+                    _info['obstacle_pen_m'] = obstacle_pen / obs_scale      # 係数をかける前の深さ [m]（判定とプローブが読む）
                 # ⭐ 傾きの制約（こぼさずに運ぶ、2026-12-18、系譜 9-380 の ②）: `+reward_specs.tilt_max_deg=θ` のときだけ。
                 #   運び始め（吸盤なら吸った時、そうでなければ実行の段の始め）に鉛直だった向きが θ を超えて傾いたら、
                 #   こぼれたとして話を終え、残りの step はこぼれた所の距離（reward_fwd）で埋める。新しい係数は無い。
@@ -757,6 +759,17 @@ class PusherEnv(MujocoEnv, utils.EzPickle):
                 boxes.append((bp - half, bp + half))
         except Exception:
             boxes = []
+        # ⭐ 仮想の障害物（2026-12-18、系譜 9-380 の ⑤ 柱を越えて運ぶ）: `+reward_specs.virtual_obstacles=[[xlo,ylo,zlo,xhi,yhi,zhi], ...]` [m]。
+        #   シミュレータには置かない（腕を止めない・当たらない。仕切りは腕を物理的に止めきれない〔Bug 45〕ので、線引き〔研究方針
+        #   「どこまでを仮想にするか」〕どおり体の外の仮想として宣言する）。報酬の食い込みの減点（obstacle_penalty_scale）と判定だけが見る。
+        #   ⚠️ 既定（指定なし）では何も足さない＝既存の run と同じ
+        vo = self.cfg.reward_specs.get('virtual_obstacles')
+        if vo:
+            for v in vo:
+                v = np.asarray(list(v), dtype=float)
+                if v.shape != (6,) or np.any(v[:3] >= v[3:]):
+                    raise ValueError(f'virtual_obstacles の 1 つは [xlo,ylo,zlo,xhi,yhi,zhi]（lo < hi）: {v}')
+                boxes.append((v[:3].copy(), v[3:].copy()))
         self._obs_boxes_cache = boxes
         return boxes
 
@@ -767,10 +780,22 @@ class PusherEnv(MujocoEnv, utils.EzPickle):
         Reach の報酬は `-reach_dist` [m] なので、**深さをそのまま引けば係数は 1（無次元）で済み、
         根拠のない重みを 1 個も増やさない**。
         ⭐ 上限は柱の半幅で自動的に決まる（幾何が決めるので調整値ではない）。
+
+        ⭐ 2026-12-18（系譜 9-380 の ⑤）に足した 2 つの口。どちらも既定では何もしない（既存の run と同じ値）:
+        - `+reward_specs.obstacle_link_radius=true`: 骨の中心線ではなく、各リンクのカプセルの半径（太さ）ぶん膨らませて測る。
+          深さ = 半径 − 点から箱までの符号つき距離（外なら正の距離、中なら −面までの最短距離）。
+          太さはギア比と並ぶ補正の量で、合否に届く道筋の上にある（研究方針「どこまでを仮想にするか」）ので、中心線だけでは足りない
+        - `+reward_specs.obstacle_sweep=K`（K ≥ 2）: 前の step の姿勢から今の姿勢までを K 等分して、途中の姿勢でも測る（両端の点を線形に補う）。
+          旋回が速いと先端は 1 step で約 10 cm 進み、厚さ 5 cm の仕切りをすり抜けて、どの step でも中に点が無いことがある（Bug 52 と同じ型）
         """
         boxes = self._obstacle_boxes
         if not boxes:
             return 0.0
+        rs = self.cfg.reward_specs
+        use_r = bool(rs.get('obstacle_link_radius', False))
+        sweep = int(rs.get('obstacle_sweep', 1) or 1)
+        prev = getattr(self, '_obs_prev_seg', None) if sweep >= 2 else None
+        cur = {}
         worst = 0.0
         for body in self.robot.bodies:
             a = self._body_xpos.get(body.name)
@@ -783,15 +808,35 @@ class PusherEnv(MujocoEnv, utils.EzPickle):
             else:
                 mat = np.asarray(self._body_xmat.get(body.name, np.eye(3))).reshape(3, 3)
                 b = a + mat @ np.asarray(bo, dtype=float)
+            cur[body.name] = (a, b)
+            r = 0.0
+            if use_r:
+                gs = [g for g in body.geoms if g.type in ('capsule', 'sphere')]
+                r = float(gs[0].size[0]) if gs else 0.0
             ts = np.linspace(0.0, 1.0, n_sample)[:, None]
-            pts = a[None, :] + (b - a)[None, :] * ts       # (n_sample, 3)
-            for lo, hi in boxes:
-                inside = np.all((pts >= lo) & (pts <= hi), axis=1)
-                if not inside.any():
-                    continue
-                d = np.minimum(pts - lo, hi - pts).min(axis=1)
-                worst = max(worst, float(d[inside].max()))
-        return worst
+            if prev is not None and body.name in prev:
+                a0, b0 = prev[body.name]
+                taus = np.linspace(0.0, 1.0, sweep + 1)[1:]          # 前の姿勢（τ=0）は前の step で測った
+                segs = [(a0 + (a - a0) * t, b0 + (b - b0) * t) for t in taus]
+            else:
+                segs = [(a, b)]
+            for sa, sb in segs:
+                pts = sa[None, :] + (sb - sa)[None, :] * ts       # (n_sample, 3)
+                for lo, hi in boxes:
+                    if r <= 0.0:
+                        inside = np.all((pts >= lo) & (pts <= hi), axis=1)
+                        if not inside.any():
+                            continue
+                        d = np.minimum(pts - lo, hi - pts).min(axis=1)
+                        worst = max(worst, float(d[inside].max()))
+                    else:
+                        out = np.linalg.norm(np.maximum(lo - pts, 0.0) + np.maximum(pts - hi, 0.0), axis=1)
+                        din = np.minimum(pts - lo, hi - pts).min(axis=1)
+                        sd = np.where(out > 0.0, out, -din)
+                        worst = max(worst, float(np.max(r - sd)))
+        if sweep >= 2:
+            self._obs_prev_seg = cur
+        return max(worst, 0.0)
 
     @property
     def is_fixed_base(self):
@@ -1591,6 +1636,7 @@ class PusherEnv(MujocoEnv, utils.EzPickle):
 
         if self._suction_enabled():
             self._suction_reset()
+        self._obs_prev_seg = None            # ⭐ obstacle_sweep: 話の始めは前の姿勢が無い（前の話の姿勢から補わない）
         self.set_state(qpos, qvel)
         if self._suction_enabled():
             self._suction_prev_tip = np.asarray(self._arm_tip_pos, float).copy()
