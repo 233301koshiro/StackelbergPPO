@@ -219,6 +219,8 @@ for k in range(N_EP):
     shape = None      # ⭐ 9-225: この話の形（ボーンと半径）
     r_tot = r_ctrl = 0.0   # ⭐ 9-225: この話の報酬の合計と、そのうち制御コストの合計
     u_abs = []             # ⭐ 9-240: 実行フェーズの step ごとの |制御入力| の最大（ctrlrange ±1 を超えるか）
+    obs_pen = []           # ⭐ 2026-12-18（系譜 9-380 の ⑤）: 実行フェーズの step ごとの障害物への食い込み [m]（env の info['obstacle_pen_m']。
+                           #   仮想の仕切り・太さ・途中の姿勢を env と同じ式で測った値。減点を使わない run は nan）
     u_vec = []             # ⭐ 9-360: 実行フェーズの step ごとの関節ごとの制御入力（トルク ＝ clip(u) × ギア比、actuators_map の順）
     gear_eff = None        # ⭐ 9-360: 実行に入った時点のシミュレータのギア比（差し替え後の値）
     init = None       # ⭐ 9-218: execution に入った瞬間（最初の step の前）の腕とパック
@@ -278,6 +280,8 @@ for k in range(N_EP):
         state, reward, term, trunc, info = env.step(action)
         done = term or trunc
         r_tot += float(reward); r_ctrl += float(info.get('reward_ctrl', 0.0))
+        if in_exec:
+            obs_pen.append(float(info.get('obstacle_pen_m', np.nan)))
 
         if in_exec:
             if shape is None:
@@ -315,7 +319,7 @@ for k in range(N_EP):
             break
     if k >= SKIP:
         eps.append((np.array(xpos), np.array(xmat), np.array(cube), init, shape, (r_tot, r_ctrl), np.array(u_abs),
-                    np.array(u_vec), gear_eff))
+                    np.array(u_vec), gear_eff, np.array(obs_pen)))
     print(f'[trace] 話 {k+1}/{N_EP}  step={len(xpos)}  '
           f'{"⭐ 採用" if k >= SKIP else "捨てる（TRACE_SKIP 指定）"}', flush=True)
 
@@ -369,7 +373,9 @@ np.savez_compressed(out, replay_env=json.dumps(REPLAY_ENV),
                     # ⭐ 9-360: 関節ごとの制御入力（step × 関節）と、実行時のシミュレータのギア比（差し替え後）。
                     #   指令トルク ＝ clip(ep_ctrl, ctrlrange) × ep_gear_eff（CNOID_CTRL_CLIP=1 のとき）
                     ep_ctrl=np.array([e[7] for e in eps], dtype=object),
-                    ep_gear_eff=np.array([e[8] for e in eps], dtype=object))
+                    ep_gear_eff=np.array([e[8] for e in eps], dtype=object),
+                    # ⭐ 2026-12-18（系譜 9-380 の ⑤）: step ごとの障害物への食い込み [m]（`judge_virtual_wall.py` が読む）
+                    ep_obs_pen=np.array([e[9] for e in eps], dtype=object))
 
 print(f'[trace] {restore_dir} ckpt={checkpoint}')
 print(f'[trace] リンク: {names}')
