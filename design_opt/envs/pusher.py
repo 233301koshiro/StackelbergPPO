@@ -232,7 +232,7 @@ class PusherEnv(MujocoEnv, utils.EzPickle):
                 if self._suction_enabled():
                     self._suction_update(target_3d)
                     if not self._suction_on:
-                        _P = self._suction_pick
+                        _P = self._suction_P()
                         reward_fwd_cube = -(np.linalg.norm(self._arm_tip_pos - _P) + np.linalg.norm(_P - target_3d))
                 reward_fwd_contact = 0.0
                 # ⭐⭐ 9-145: 障害物への食い込みを罰する。
@@ -801,12 +801,23 @@ class PusherEnv(MujocoEnv, utils.EzPickle):
             self._suction_mass = float(rs.get('suction_mass', 0.0))
             self._suction_radius = float(rs.get('suction_radius', 0.01))
             self._suction_vmax = float(rs.get('suction_max_speed', 0.05))
+            # ⭐ 動く吸着点（2026-12-18、コンベアの課題 ③）: `+reward_specs.suction_pick_vel=[vx,vy,vz]`（m/s）なら、
+            #   P(t) = P + v·t（t は実行の段に入ってからの時間）。吸う条件の速さは P に対する相対の速さで見る。
+            #   観測の相対位置（箱 − 先端。到達では箱を退避しているので使っていなかった枠）を、吸う前は P(t) − 先端にする。
+            #   ⚠️ 指定なし（既定）は止まった P ＝ 12-15 の実装と同じ
+            self._suction_vel = np.asarray(list(rs.get('suction_pick_vel') or [0.0, 0.0, 0.0]), float)
+            if self._suction_vel.shape != (3,):
+                raise ValueError(f'suction_pick_vel は 3 つ: {self._suction_vel}')
+            self._suction_moving = bool(np.any(self._suction_vel != 0.0))
             if self._suction_pick.shape != (3,) or self._suction_mass <= 0:
                 raise ValueError(f'suction_pick は 3 つ・suction_mass は正: {self._suction_pick} / {self._suction_mass}')
             if float(getattr(self.cfg, 'robot_cfg', {}).get('payload_mass', 0.0) or 0.0) > 0:
                 raise ValueError('仮想の吸盤と robot.payload_mass は同時に使わない（荷物が二重になる）。cfg は荷物 0 のものを使う')
             print(f'[suction] ⭐ 仮想の吸盤を使う: 吸着点 P {self._suction_pick.tolist()}・荷物 {self._suction_mass} kg・'
                   f'半径 {self._suction_radius} m・先端の速さ {self._suction_vmax} m/s 以下で吸う', flush=True)
+            if self._suction_moving:
+                print(f'[suction] ⭐ 吸着点が動く: 速さ {self._suction_vel.tolist()} m/s（P(t) = P + v·t、吸う条件は P に対する相対の速さ、'
+                      f'観測の相対位置は吸う前 P(t) − 先端）', flush=True)
             self._suction_n = [0, 0]                         # 話の数, 吸った話の数（効いたことを出す、⑤-3-2）
         if getattr(self, '_suction_on', False) and getattr(self, '_suction_saved', None) is not None:
             # 体が作り直されていない（質量が自分の書いた値のまま）ときだけ元へ戻す。作り直された体には、
@@ -827,15 +838,23 @@ class PusherEnv(MujocoEnv, utils.EzPickle):
         self._suction_step = None
         self._suction_ran = False
 
+    def _suction_P(self):
+        """吸着点の今の位置。止まった P（既定）ならそのまま、動く P なら P + v·t（t は実行の段の経過時間）。"""
+        if not getattr(self, '_suction_moving', False):
+            return self._suction_pick
+        return self._suction_pick + self._suction_vel * (self.control_nsteps * self.dt)
+
     def _suction_update(self, target_3d):
         tip = np.asarray(self._arm_tip_pos, float)
         prev = getattr(self, '_suction_prev_tip', None)
-        speed = float(np.linalg.norm(tip - prev) / self.dt) if prev is not None else float('inf')
+        # 動く P なら P に対する相対の速さ（止まった P では v = 0 で 12-15 の実装と同じ）
+        speed = float(np.linalg.norm((tip - prev) / self.dt - self._suction_vel)) if prev is not None else float('inf')
         self._suction_prev_tip = tip.copy()
         self._suction_ran = True
         if self._suction_on:
             return
-        d = float(np.linalg.norm(tip - self._suction_pick))
+        P_now = self._suction_P()
+        d = float(np.linalg.norm(tip - P_now))
         if d > self._suction_radius or speed > self._suction_vmax:
             return
         body = self.robot.bodies[-1]
@@ -856,7 +875,7 @@ class PusherEnv(MujocoEnv, utils.EzPickle):
             m_now = self._world.get_link_inertia(body.name)[0]
             print(f'[suction] ⭐ 吸った（この worker で最初）: step {self._suction_step}・P との距離 {d * 1000:.1f} mm・先端の速さ {speed:.3f} m/s・'
                   f'先端のリンク {body.name} の質量 {m0:.4f} → {m_now:.4f} kg・重心 {np.round(c0, 4).tolist()} → {np.round(c2, 4).tolist()}・'
-                  f'荷物の点 {np.round(r_p, 4).tolist()}（先端の骨 {np.round(np.asarray(body.bone_offset, float), 4).tolist() if body.bone_offset is not None else None}）・'
+                  f'P(t) {np.round(P_now, 4).tolist()}・荷物の点 {np.round(r_p, 4).tolist()}（先端の骨 {np.round(np.asarray(body.bone_offset, float), 4).tolist() if body.bone_offset is not None else None}）・'
                   f'B までの距離 {np.linalg.norm(tip - target_3d):.3f} m', flush=True)
             self._suction_said = True
 
@@ -895,6 +914,10 @@ class PusherEnv(MujocoEnv, utils.EzPickle):
                 qvel = np.clip(qvel, -10, 10)
             if i == 0:
                 relative_dis = self.get_body_com("cube") - self._arm_tip_pos
+                if self._suction_enabled() and getattr(self, '_suction_moving', False):
+                    # ⭐ 動く吸着点: 吸う前は P(t) − 先端、吸った後は 0（P は時間で動くので方策に位置を見せる）
+                    relative_dis = (np.zeros(3) if getattr(self, '_suction_on', False)
+                                    else self._suction_P() - np.asarray(self._arm_tip_pos, float))
                 if self.is_fixed_base:
                     # fixed base: no free joint state; fill with zeros to keep 17-dim structure
                     _flag = np.zeros(3)
