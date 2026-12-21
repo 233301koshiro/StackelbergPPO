@@ -25,6 +25,7 @@
 
     python3 scripts/make_yobi_figures.py arm3_forms   # 関数の名前を渡すと、その図だけを作る（ほかの図を描き直さない）
     carry_task.png         デッキ 1218 の 5 枚目（② 時間は守る仕様にする）が「補足資料に絵を載せます」と書いていた、運ぶ課題（15 kg を旋回 90° で A→B、読み 74）を上と横から（2026-12-21）
+    suction_task.png / tilt_task.png / conveyor_task.png / wall_task.png  運ぶ課題の変形 4 つ（読み 79〜82、系譜 9-380）を、いま決まっている値（吸う条件 10 cm・0.5 m/s、傾き 30°、流れ 0.1 m/s・2.0 s で A、仕切り x 0.15〜1.15 m・厚さ 5 cm・高さ 1.0 m）で上と横から（2026-12-21）
     payload_side.png       結果①の 2 枚目（19 枚目）の右: 縦型の腕を横から見た図。第1層の静力学が選んだ姿勢と肩のトルク 164 N·m（目標 z 0.8、12-02）、先端の荷物 20 kg（2026-11-30）
     advice_short.png / advice_199.png  結果③（19 枚目）の左の 3 段の箱の横に置く、短腕と 1.99 倍の腕を真上から見た図（2026-11-19、ユーザー「全体図を小さく乗せても修正指針をやっている状況が読みにくい」）。
                            実測の姿勢（先端が ★ に最も近づいた瞬間。系譜 9-279 の tripo_pj_short_phys_cg と tripo_pjr199_phys）で、描き方は make_slide_flow.py の top_view をそのまま使う
@@ -761,6 +762,241 @@ def carry_task():
              fontsize=FS - 3, color=INK, ha='center', va='center')
     save(fig, 'carry_task.png')
     print(f'   A（運び始めの先端）{tipA.round(3)}  B（最後の先端）{tipB.round(3)}  目標 {tg.round(4)}')
+
+
+# ── 運ぶ課題の変形 4 つ（系譜 9-380、読み 79〜82）の絵（2026-12-21、ユーザー「他の考えている課題も今決まっている状況も書いてみて」）──
+# 値はどれも起動行（queue_1223_suction.sh relax10・queue_1222_tilt.sh・queue_1221_wall.sh）と pusher.py の実装から取った。
+# 腕の姿勢は carry_task と同じ run の最後（先端が B）で、A の姿勢はそれを x 軸で折り返したもの（先端がちょうど A に来る）。
+SUC_R, SUC_V = 0.10, 0.5                 # 吸う条件（relax10、12-21 のユーザーの決定）
+CONV_P0, CONV_V = np.array([0.4243, 0.7071]), np.array([0.07071, -0.07071])   # コンベアの吸う点の始めと流れ（0.1 m/s、2.0 s で A）
+TILT_DEG = 30.0
+WALL = (0.15, -0.025, 0.0, 1.15, 0.025, 1.0)   # 仮想の仕切り [xlo, ylo, zlo, xhi, yhi, zhi]
+
+
+def _carry_poses():
+    import sys as _sys
+    _sys.path.insert(0, str(ROOT / 'scripts'))
+    import make_slide_flow as F
+    d = np.load(ROOT / 'single_run' / 'e2e_a1v_armA90_p15_fl_vp_nxag_zds' / 'trace' / 'arm_trace.npz', allow_pickle=True)
+    xp = np.array(d['ep_xpos'][0], dtype=float)
+    xm = np.array(d['ep_xmat'][0], dtype=float)
+    cf, gs, tg = d['cap_fromto'], d['geom_size'], np.asarray(d['target'], dtype=float)
+    t = len(xp) - 1
+    cB = [(xp[t, b] + xm[t, b] @ cf[b, :3], xp[t, b] + xm[t, b] @ cf[b, 3:], float(gs[b])) for b in range(1, xp.shape[1])]
+    fl = np.array([1.0, -1.0, 1.0])
+    cA = [(a * fl, b * fl, r) for a, b, r in cB]
+    assert np.linalg.norm(cB[-1][1] - tg) < 0.0355, (cB[-1][1], tg)
+    return F, cA, cB, float(gs[0]), tg, tg * fl
+
+
+def _top_arm(F, ax, caps, r0, alpha=1.0):
+    ax.add_patch(Circle((0, 0), r0, fc='#8c8f9a', ec='none'))
+    n0 = len(ax.patches)
+    for (a_, b_, r), c in zip(caps[1:], F.LINK_COLORS):
+        F.capsule(ax, a_, b_, r, c)
+    for p in ax.patches[n0:]:
+        p.set_alpha(alpha)
+
+
+def _arc(ax, R, t0, t1, color, lw=3.5):
+    tt = np.linspace(t0, t1, 80)
+    ax.plot(R * np.cos(tt[:-2]), R * np.sin(tt[:-2]), color=color, lw=lw, zorder=3)
+    arrow(ax, (R * np.cos(tt[-3]), R * np.sin(tt[-3])), (R * np.cos(t1), R * np.sin(t1)), color=color, lw=lw, ms=26)
+
+
+def _variant_fig(FS=22):
+    fig = plt.figure(figsize=(13.0, 6.0), dpi=DPI)
+    ax = fig.add_axes([0.02, 0.13, 0.46, 0.78])
+    bx = fig.add_axes([0.52, 0.13, 0.46, 0.78])
+    return fig, ax, bx
+
+
+def _fetch_top(ax, F, cA, cB, r0, A, B, FS, title):
+    """吸盤・コンベア共通の上から見た図: B から出て A で吸い、B へ戻る。"""
+    ax.set_title(title, fontsize=FS, color=INK, pad=6)
+    _top_arm(F, ax, cA, r0, alpha=0.28)
+    _top_arm(F, ax, cB, r0)
+    tA, tB = np.arctan2(A[1], A[0]), np.arctan2(B[1], B[0])
+    _arc(ax, 1.02, tB + 0.26, tA - 0.35, MUTED)
+    _arc(ax, 1.17, tA - 0.35, tB + 0.26, ACCENT)
+    ax.text(1.24, 0.10, '① 取りに行く', fontsize=FS - 3, color=MUTED, ha='left', va='bottom')
+    ax.text(1.24, -0.04, '② 吸って戻る', fontsize=FS - 3, color=ACCENT, fontweight='bold', ha='left', va='top')
+    ax.text(B[0] - 0.05, B[1] - 0.13, 'B（出発・ここで止める）', fontsize=FS - 2, color=INK, ha='center', va='top', fontweight='bold')
+    ax.text(-0.13, -0.16, '肩の軸', fontsize=FS - 4, color=MUTED, ha='center', va='top')
+    ax.set_aspect('equal'); ax.set_axis_off()
+
+
+def _suction_zoom(bx, FS, moving):
+    """吸う条件の拡大図: 吸う点 P のまわり半径 10 cm、先端の速さ 0.5 m/s 以下（コンベアは P に対する速さ）。"""
+    bx.set_title('吸う条件（拡大）', fontsize=FS, color=INK, pad=6)
+    P = np.array([0.0, 0.0])
+    bx.add_patch(Circle(P, SUC_R, fc='#fdf1e2', ec=WARN, lw=2.5, ls='--', zorder=2))
+    bx.add_patch(Rectangle((-0.035, -0.035), 0.07, 0.07, fc='#374151', ec='none', zorder=5))
+    bx.text(0, -0.115, '荷物 15 kg', fontsize=FS - 4, color=INK, ha='center', va='top', fontweight='bold', zorder=6)
+    bx.annotate('', xy=(SUC_R * np.cos(np.radians(40)), SUC_R * np.sin(np.radians(40))), xytext=(0, 0),
+                arrowprops=dict(arrowstyle='<->', color=WARN, lw=2), zorder=4)
+    bx.text(0.035, 0.085, '10 cm', fontsize=FS - 2, color=WARN, ha='right', va='bottom', fontweight='bold')
+    # 先端（緑のリンクの端）が左上から近づく
+    tip = np.array([-0.085, 0.03])
+    bx.plot([tip[0] - 0.22, tip[0]], [tip[1] + 0.13, tip[1]], color='#3a9d4a', lw=14, solid_capstyle='round', zorder=3)
+    arrow(bx, tip + np.array([-0.005, 0.003]), tip + np.array([0.05, -0.03]), color=INK, lw=2.5, ms=20)
+    bx.text(tip[0] - 0.235, tip[1] + 0.15, '先端', fontsize=FS - 4, color=INK, ha='center', va='bottom')
+    sp = '荷物に対する速さ' if moving else '先端の速さ'
+    bx.text(-0.03, -0.18, f'円の中で{sp}が\n{SUC_V} m/s 以下になったら吸えたとし、\n先端に 15 kg を足す（吸盤そのものは計算しない）',
+            fontsize=FS - 5, color=INK, ha='center', va='top', linespacing=1.3)
+    if moving:
+        arrow(bx, (0.06, -0.03), (0.06 + 0.07, -0.03 - 0.07), color=ACCENT, lw=3, ms=22)
+        bx.text(0.14, -0.06, '流れ\n0.1 m/s', fontsize=FS - 4, color=ACCENT, ha='left', va='center', fontweight='bold')
+    bx.set_xlim(-0.40, 0.34); bx.set_ylim(-0.40, 0.24)
+    bx.set_aspect('equal'); bx.set_axis_off()
+
+
+def suction_task():
+    """読み 79: 吸盤で取りに行って運ぶ（B から出て、A の吸う点 P で 15 kg を吸い、B へ戻って止める）。"""
+    F, cA, cB, r0, B, A = _carry_poses()
+    FS = 22
+    fig, ax, bx = _variant_fig(FS)
+    _fetch_top(ax, F, cA, cB, r0, A, B, FS, '上から見た図')
+    ax.add_patch(Circle(A[:2], SUC_R, fc='none', ec=WARN, lw=2.5, ls='--', zorder=6))
+    ax.add_patch(Rectangle((A[0] - 0.05, A[1] - 0.05), 0.10, 0.10, fc='#374151', ec='none', zorder=7))
+    ax.text(A[0] - 0.05, A[1] + 0.15, 'A（吸う点 P）', fontsize=FS - 2, color=INK, ha='center', va='bottom')
+    ax.text(A[0] - 0.13, A[1], '荷物 15 kg', fontsize=FS - 4, color=INK, ha='right', va='center', fontweight='bold')
+    ax.set_xlim(-0.35, 1.75); ax.set_ylim(-1.05, 1.05)
+    _suction_zoom(bx, FS, moving=False)
+    fig.text(0.5, 0.035, '合格：5 回とも 15 kg を吸ってから B に戻り、最後の 1 秒間ずっと B から 35.5 mm 以内にある',
+             fontsize=FS - 3, color=INK, ha='center', va='center')
+    save(fig, 'suction_task.png')
+
+
+def conveyor_task():
+    """読み 81: 動くコンベアから拾う（吸う点が A を通る接線に沿って 0.1 m/s で流れ、2.0 s で A を通る）。"""
+    F, cA, cB, r0, B, A = _carry_poses()
+    assert np.allclose(CONV_P0 + CONV_V * 2.0, A[:2], atol=1e-3), (CONV_P0, A)
+    FS = 22
+    fig, ax, bx = _variant_fig(FS)
+    _fetch_top(ax, F, cA, cB, r0, A, B, FS, '上から見た図')
+    u = CONV_V / np.linalg.norm(CONV_V)
+    s0, s1, w = -0.45, 0.42, 0.09
+    n = np.array([-u[1], u[0]])
+    p0, p1 = A[:2] + s0 * u, A[:2] + s1 * u
+    from matplotlib.patches import Polygon as _Poly
+    ax.add_patch(_Poly([p0 + n * w, p1 + n * w, p1 - n * w, p0 - n * w], closed=True, fc='#d1d5db', ec='#9ca3af', lw=1.5, zorder=1))
+    ax.add_patch(Rectangle((CONV_P0[0] - 0.05, CONV_P0[1] - 0.05), 0.10, 0.10, fc='#374151', ec='none', zorder=7))
+    ax.add_patch(Rectangle((A[0] - 0.05, A[1] - 0.05), 0.10, 0.10, fc='#374151', ec='none', alpha=0.3, zorder=7))
+    ax.add_patch(Circle(A[:2], SUC_R, fc='none', ec=WARN, lw=2.5, ls='--', zorder=6))
+    arrow(ax, A[:2] + u * 0.12, A[:2] + u * 0.36, color=ACCENT, lw=3, ms=22)
+    ax.text(CONV_P0[0] - 0.09, CONV_P0[1] - 0.02, '荷物 15 kg', fontsize=FS - 4, color=INK, ha='right', va='center', fontweight='bold')
+    ax.text(p0[0] + 0.02, p0[1] + 0.12, 'コンベア（流れ 0.1 m/s）', fontsize=FS - 4, color=ACCENT, ha='center', va='bottom', fontweight='bold')
+    ax.text(A[0] + 0.16, A[1] + 0.12, 'A（2.0 s で通る）', fontsize=FS - 3, color=INK, ha='left', va='bottom')
+    ax.set_xlim(-0.45, 1.75); ax.set_ylim(-1.05, 1.20)
+    _suction_zoom(bx, FS, moving=True)
+    fig.text(0.5, 0.035, '合格：5 回とも流れてくる 15 kg を吸ってから B に戻り、最後の 1 秒間ずっと B から 35.5 mm 以内にある',
+             fontsize=FS - 3, color=INK, ha='center', va='center')
+    save(fig, 'conveyor_task.png')
+
+
+def tilt_task():
+    """読み 80: こぼさずに運ぶ（読み 74 の旋回 90°・15 kg に、運び始めの向きから 30° を超えて傾いたらこぼれたとする制約）。"""
+    F, cA, cB, r0, B, A = _carry_poses()
+    FS = 22
+    fig, ax, bx = _variant_fig(FS)
+    ax.set_title('上から見た図', fontsize=FS, color=INK, pad=6)
+    _top_arm(F, ax, cA, r0, alpha=0.28)
+    _top_arm(F, ax, cB, r0)
+    tA, tB = np.arctan2(A[1], A[0]), np.arctan2(B[1], B[0])
+    _arc(ax, 0.98, tA - 0.05, tB + 0.05, ACCENT)
+    ax.text(1.05, 0.0, '旋回 90°', fontsize=FS, color=ACCENT, fontweight='bold', ha='left', va='center')
+    for P, al in ((A, 0.35), (B, 1.0)):
+        ax.add_patch(Rectangle((P[0] - 0.08, P[1] - 0.08), 0.16, 0.16, fc='#2f6fb3', ec='none', alpha=al, zorder=6))
+    ax.text(B[0] - 0.12, B[1] - 0.03, '水 15 kg', fontsize=FS - 4, color=INK, fontweight='bold', ha='right', va='center', zorder=7)
+    ax.text(A[0] + 0.02, A[1] + 0.13, 'A（運び始め）', fontsize=FS, color=INK, ha='center', va='bottom')
+    ax.text(B[0] + 0.02, B[1] - 0.13, 'B（ここで止める）', fontsize=FS, color=INK, ha='center', va='top', fontweight='bold')
+    ax.text(-0.13, -0.16, '肩の軸', fontsize=FS - 4, color=MUTED, ha='center', va='top')
+    ax.set_xlim(-0.35, 1.45); ax.set_ylim(-0.95, 0.95)
+    ax.set_aspect('equal'); ax.set_axis_off()
+    # 右: 容器（内径 30 cm・高さ 30 cm、15 kg の水で深さ 21.2 cm）を、運び始めの向きと 30° 傾けた向きで
+    bx.set_title('こぼれたとする傾き', fontsize=FS, color=INK, pad=6)
+    R, H = 0.15, 0.30
+    h = 0.015 / (np.pi * R ** 2)
+    th = np.radians(TILT_DEG)
+    assert abs(np.degrees(np.arctan((H - h) / R)) - TILT_DEG) < 1.0, h        # 水面が縁に届く傾き ≈ 30°
+    from matplotlib.patches import Polygon as _Poly
+
+    def cup(ox, ang, water):
+        c, s = np.cos(ang), np.sin(ang)
+        rot = lambda p: np.array([ox + c * p[0] - s * p[1], c * p[1] + s * p[0]])
+        bx.add_patch(_Poly([rot(p) for p in water], closed=True, fc='#9cc3ea', ec='none', zorder=2))
+        wall = [rot(p) for p in [(-R, H), (-R, 0), (R, 0), (R, H)]]
+        bx.plot([p[0] for p in wall], [p[1] for p in wall], color=INK, lw=3, zorder=3)
+        return rot
+    cup(0.0, 0.0, [(-R, 0), (R, 0), (R, h), (-R, h)])
+    t = np.tan(th)
+    rot = cup(0.62, th, [(-R, 0), (R, 0), (R, h - R * t), (-R, h + R * t)])
+    lo = rot((-R, H))
+    bx.plot([lo[0] - 0.06, lo[0] + 0.36], [lo[1], lo[1]], color=NG, lw=1.5, ls=':', zorder=4)
+    bx.text(lo[0] + 0.40, lo[1], '水面が\n縁に届く', fontsize=FS - 4, color=NG, ha='left', va='center', linespacing=1.1)
+    # 傾きの角度（運び始めの向き＝鉛直から 30°）
+    base = rot((0, 0))
+    bx.plot([base[0], base[0]], [base[1], base[1] + 0.42], color=MUTED, lw=1.5, ls='--')
+    ax_dir = rot((0, 0.42)) - base
+    bx.plot([base[0], base[0] + ax_dir[0]], [base[1], base[1] + ax_dir[1]], color=MUTED, lw=1.5, ls='--')
+    tt = np.linspace(np.pi / 2, np.pi / 2 + th, 30)
+    bx.plot(base[0] + 0.36 * np.cos(tt), base[1] + 0.36 * np.sin(tt), color=NG, lw=2.5)
+    bx.text(base[0] - 0.06, base[1] + 0.44, '30°', fontsize=FS, color=NG, ha='center', va='bottom', fontweight='bold')
+    bx.text(0.0, -0.13, '運び始めの向き', fontsize=FS - 4, color=INK, ha='center', va='top')
+    bx.text(0.0, -0.20, '内径 30 cm・高さ 30 cm\n水 15 kg で深さ 21 cm', fontsize=FS - 6, color=MUTED, ha='center', va='top', linespacing=1.2)
+    bx.text(base[0] + 0.0, -0.13, '30° を超えたら\nこぼれたとして終える', fontsize=FS - 4, color=NG, ha='center', va='top', linespacing=1.2)
+    bx.set_xlim(-0.25, 1.20); bx.set_ylim(-0.42, 0.62)
+    bx.set_aspect('equal'); bx.set_axis_off()
+    fig.text(0.5, 0.035, '合格：5 回とも 30° を超えずに B に止まり、最後の 1 秒間ずっと B から 35.5 mm 以内にある',
+             fontsize=FS - 3, color=INK, ha='center', va='center')
+    fig.text(0.75, 0.115, '水の揺れは計算しない', fontsize=FS - 6, color=MUTED, ha='center', va='center')
+    save(fig, 'tilt_task.png')
+
+
+def wall_task():
+    """読み 82: 仕切りを越えて運ぶ（A と B の間に、運ぶ高さより高い仮想の仕切り。腕を止めず、腕の太さを含めた食い込みで判定）。"""
+    F, cA, cB, r0, B, A = _carry_poses()
+    x0, y0, z0, x1, y1, z1 = WALL
+    FS = 22
+    fig, ax, bx = _variant_fig(FS)
+    ax.set_title('上から見た図', fontsize=FS, color=INK, pad=6)
+    ax.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, fc='#b5835a', ec='#7a5230', lw=1.5, zorder=2))
+    _top_arm(F, ax, cA, r0, alpha=0.28)
+    _top_arm(F, ax, cB, r0)
+    tA, tB = np.arctan2(A[1], A[0]), np.arctan2(B[1], B[0])
+    _arc(ax, 1.45, tA - 0.15, tB + 0.2, ACCENT)
+    ax.text(1.52, 0.0, '旋回 90°', fontsize=FS - 2, color=ACCENT, fontweight='bold', ha='left', va='center')
+    for P, al in ((A, 0.35), (B, 1.0)):
+        ax.add_patch(Rectangle((P[0] - 0.08, P[1] - 0.08), 0.16, 0.16, fc='#374151', ec='none', alpha=al, zorder=6))
+    ax.text(B[0] - 0.12, B[1] - 0.03, '荷物 15 kg', fontsize=FS - 4, color=INK, fontweight='bold', ha='right', va='center', zorder=7)
+    ax.text(A[0] + 0.02, A[1] + 0.13, 'A（運び始め）', fontsize=FS, color=INK, ha='center', va='bottom')
+    ax.text(B[0] + 0.02, B[1] - 0.13, 'B（ここで止める）', fontsize=FS, color=INK, ha='center', va='top', fontweight='bold')
+    ax.text(0.45, 0.06, '仕切り\n長さ 1.0 m\n厚さ 5 cm', fontsize=FS - 4, color='#7a5230', ha='left', va='bottom', fontweight='bold', linespacing=1.15)
+    ax.set_xlim(-0.35, 2.0); ax.set_ylim(-1.05, 1.05)
+    ax.set_aspect('equal'); ax.set_axis_off()
+    # 右: 仕切りの正面から（x–z）。腕は仕切りの手前（B の側）にあり、運ぶ高さ 0.8 m は仕切りの高さ 1.0 m より低い
+    bx.set_title('仕切りの正面から見た図', fontsize=FS, color=INK, pad=6)
+    bx.plot([-0.3, 1.35], [0, 0], color='#9ca3af', lw=2)
+    rp = r0
+    F.capsule(bx, (0, rp), np.array([0.0, cB[0][1][2]]), rp, '#8c8f9a')
+    for (a_, b_, r), c in zip(cB[1:], F.LINK_COLORS):
+        F.capsule(bx, np.array([a_[0], a_[2]]), np.array([b_[0], b_[2]]), r, c)
+    bx.add_patch(Rectangle((x0, z0), x1 - x0, z1 - z0, fc='#b5835a', ec='#7a5230', lw=1.5, alpha=0.35, zorder=0))
+    tip = cB[-1][1]
+    bx.add_patch(Rectangle((tip[0] - 0.08, tip[2] - 0.08), 0.16, 0.16, fc='#374151', ec='none', zorder=6))
+    xd = 1.24
+    bx.annotate('', xy=(xd, 0), xytext=(xd, z1), arrowprops=dict(arrowstyle='<->', color='#7a5230', lw=1.8))
+    bx.text(xd + 0.03, z1 * 0.62, '1.0 m', fontsize=FS - 2, color='#7a5230', ha='left', va='center', fontweight='bold')
+    bx.plot([tip[0] + 0.09, 1.08], [tip[2], tip[2]], color=MUTED, lw=1, ls=':')
+    bx.annotate('', xy=(1.08, 0), xytext=(1.08, tip[2]), arrowprops=dict(arrowstyle='<->', color=MUTED, lw=1.6))
+    bx.text(1.05, tip[2] * 0.4, '0.8 m', fontsize=FS - 4, color=MUTED, ha='right', va='center')
+    bx.text(0.65, 1.05, '腕を止めない仮想の仕切り（肩の軸から 15 cm 離す）\n腕の太さを含めた食い込みの深さを測る', fontsize=FS - 5, color=INK, ha='center', va='bottom', linespacing=1.2)
+    bx.set_xlim(-0.3, 1.45); bx.set_ylim(-0.08, 1.35)
+    bx.set_aspect('equal'); bx.set_axis_off()
+    fig.text(0.5, 0.035, '合格：5 回とも仕切りへの食い込みが 0 のまま B に止まり、最後の 1 秒間ずっと B から 35.5 mm 以内にある',
+             fontsize=FS - 3, color=INK, ha='center', va='center')
+    save(fig, 'wall_task.png')
 
 
 if __name__ == '__main__':
