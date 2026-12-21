@@ -38,6 +38,10 @@ def strip_memo(text: str) -> str:
     text = re.sub(r'## 執筆メモ（本文には含めない）.*', '', text, flags=re.DOTALL)
     text = re.sub(r'^> \*\*ドラフト管理\*\*.*?(?=\n(?!>)|\Z)', '',
                   text, flags=re.DOTALL | re.MULTILINE)
+    # build_thesis_pdf.py は 10-23 から引用の行（> で始まる行。「> 📝 **執筆メモ」など）を全部落とす。
+    # ここでは落としていなかったので、執筆メモの旧い節番号を本文の参照として数えていた（2026-12-21）。
+    # 行番号がずれないよう、行の中身だけ空にする
+    text = re.sub(r'(?m)^>.*$', '', text)
     return text
 
 
@@ -153,9 +157,9 @@ def derived_refs(text: str, sections: set) -> list:
 
 
 def reproduce_derived(sections: set) -> int:
-    """10-23 に手で直す前の想定問答（0ee8504 の親）から、既知の古い参照を拾えるかを確かめる。"""
+    """10-23 に手で直す前の想定問答（80608a34 の親）から、既知の古い参照を拾えるかを確かめる。"""
     import subprocess
-    old = subprocess.run(['git', 'show', '0ee8504^:docs/研究応用/執筆/想定問答.md'],
+    old = subprocess.run(['git', 'show', '80608a34^:docs/研究応用/執筆/想定問答.md'],
                          capture_output=True, text=True, cwd=DRAFT.parent.parent.parent).stdout
     got = {num for _, _, num, _ in derived_refs(old, sections)}
     want = {'4.3.3.2', '5.4.2', '5.7.2'}

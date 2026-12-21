@@ -13,7 +13,7 @@
 直し方: 命令を今の規則に書き換え、経緯は台帳・デバッグ戦記へ（CLAUDE.md の更新履歴 2026-10-20）。
 
     python3 scripts/check_rule_zombies.py              # 今の指示の層を見る
-    python3 scripts/check_rule_zombies.py --reproduce  # 既知の 2 件（ed644bf で外す前の CLAUDE.md）を拾えるか
+    python3 scripts/check_rule_zombies.py --reproduce  # 既知の 2 件（6d3ecba7 で外す前の CLAUDE.md）を拾えるか
 """
 import re
 import subprocess
@@ -59,19 +59,19 @@ def scan(name, text):
 
 
 def reproduce():
-    r = subprocess.run(['git', 'show', 'ed644bf^:CLAUDE.md'], cwd=ROOT, capture_output=True, text=True)
+    r = subprocess.run(['git', 'show', '6d3ecba7^:CLAUDE.md'], cwd=ROOT, capture_output=True, text=True)
     if r.returncode != 0:
-        # ⭐ 浅いクローン（クラウドのセッション）では ed644bf が手元に無く、空の文字列を走査して
+        # ⭐ 浅いクローン（クラウドのセッション）では 6d3ecba7 が手元に無く、空の文字列を走査して
         # 「検査が壊れている」と偽って出ていた（2026-11-02、Bug 89）。比べる相手が無いのは判定不能であって、検査の故障ではない
         shallow = subprocess.run(['git', 'rev-parse', '--is-shallow-repository'], cwd=ROOT,
                                  capture_output=True, text=True).stdout.strip() == 'true'
-        print(f'⚠️ 判定不能: 比べる相手 ed644bf^ を読めない（{r.stderr.strip()[:120]}）')
+        print(f'⚠️ 判定不能: 比べる相手 6d3ecba7^ を読めない（{r.stderr.strip()[:120]}）')
         if shallow:
             print('   浅いクローンで履歴が足りない。履歴を足してから回し直す:')
             print('     git fetch --shallow-since=2026-10-15 origin main')
         return 2
     old = r.stdout
-    hits = scan('CLAUDE.md@ed644bf^', old)
+    hits = scan('CLAUDE.md@6d3ecba7^', old)
     want = {'`main()` だけにする': False, '1200 秒以上': False}
     for *_, ln in hits:
         for k in want:
