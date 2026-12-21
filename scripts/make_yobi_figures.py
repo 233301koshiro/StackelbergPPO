@@ -24,6 +24,7 @@
     arm3_forms.png         実験の設定の 2 枚目（腕と評価の組み合わせ）の左: 短腕・中腕・長腕を上から、目標と箱の線つき（2026-12-07、外部レビュー「短腕・中腕長腕が結果の枚で突然出る」）
 
     python3 scripts/make_yobi_figures.py arm3_forms   # 関数の名前を渡すと、その図だけを作る（ほかの図を描き直さない）
+    carry_task.png         デッキ 1218 の 5 枚目（② 時間は守る仕様にする）が「補足資料に絵を載せます」と書いていた、運ぶ課題（15 kg を旋回 90° で A→B、読み 74）を上と横から（2026-12-21）
     payload_side.png       結果①の 2 枚目（19 枚目）の右: 縦型の腕を横から見た図。第1層の静力学が選んだ姿勢と肩のトルク 164 N·m（目標 z 0.8、12-02）、先端の荷物 20 kg（2026-11-30）
     advice_short.png / advice_199.png  結果③（19 枚目）の左の 3 段の箱の横に置く、短腕と 1.99 倍の腕を真上から見た図（2026-11-19、ユーザー「全体図を小さく乗せても修正指針をやっている状況が読みにくい」）。
                            実測の姿勢（先端が ★ に最も近づいた瞬間。系譜 9-279 の tripo_pj_short_phys_cg と tripo_pjr199_phys）で、描き方は make_slide_flow.py の top_view をそのまま使う
@@ -668,6 +669,98 @@ def payload_side():
     ax.set_aspect('equal'); ax.set_axis_off()
     save(fig, 'payload_side.png')
     print(f'   姿勢（鉛直から、相対） {np.degrees(ex["q"]).round(1)}°  肩 {pay["tau"]:.1f} N·m ＞ 上限 {pay["lim"]:g}、荷物の上限 {pay["m_max"]:.1f} kg')
+
+
+def carry_task():
+    """デッキ「予備審査と12-18のミーティングで決めたこと_秋田_1218」の 5 枚目（② 時間は守る仕様にする）が「補足資料に絵を載せます」と
+    書いていた、運ぶ課題（荷物 15 kg を旋回 90° で A から B へ運ぶ、系譜 9-373・読み 74）の絵（2026-12-21、ユーザー「絵を作って」）。
+
+    姿勢は学習した方策の再生（`e2e_a1v_armA90_p15_fl_vp_nxag_zds`〔補正あり、目視済み〕の `trace/arm_trace.npz` の 1 話目）の、
+    運び始め（step 0）と最後（step 999）。A・B は運び始めの先端と目標で、どちらも軸から水平に 0.8 m・高さ 0.8 m（目標 (0.5657, ±0.5657, 0.8)）。
+    左は上から、右は腕の面（軸からの水平距離と高さ）で見た図。合否の文は判定器（最後の 1 秒ずっと 35.5 mm 以内）と同じで、時間は問わない。"""
+    import sys as _sys
+    _sys.path.insert(0, str(ROOT / 'scripts'))
+    import make_slide_flow as F
+    run = 'e2e_a1v_armA90_p15_fl_vp_nxag_zds'
+    d = np.load(ROOT / 'single_run' / run / 'trace' / 'arm_trace.npz', allow_pickle=True)
+    xp = np.array(d['ep_xpos'][0], dtype=float)
+    xm = np.array(d['ep_xmat'][0], dtype=float)
+    cf, gs, tg = d['cap_fromto'], d['geom_size'], np.asarray(d['target'], dtype=float)
+
+    def caps(t):
+        return [(xp[t, b] + xm[t, b] @ cf[b, :3], xp[t, b] + xm[t, b] @ cf[b, 3:], float(gs[b])) for b in range(1, xp.shape[1])]
+    c0, c1 = caps(0), caps(len(xp) - 1)
+    tipA, tipB = c0[-1][1], c1[-1][1]
+    # A は運び始めの先端（初期姿勢のゆらぎで 1 話ごとに少し違う）。名目の A は B を x 軸に対して折り返した点（旋回 90°）
+    A_nom = np.array([tg[0], -tg[1], tg[2]])
+    assert abs(np.hypot(tg[0], tg[1]) - 0.8) < 1e-3 and abs(tg[2] - 0.8) < 1e-3, tg
+    assert np.linalg.norm(tipB - tg) < 0.0355, (tipB, tg)            # 最後は B に止まっている
+    assert np.linalg.norm(tipA - A_nom) < 0.2, (tipA, A_nom)           # 運び始めは A の近く
+
+    FS = 22
+    fig = plt.figure(figsize=(13.0, 6.0), dpi=DPI)
+    # ── 左: 上から見た図 ──
+    ax = fig.add_axes([0.02, 0.13, 0.44, 0.78])
+    ax.set_title('上から見た図', fontsize=FS, color=INK, pad=6)
+    r0 = float(gs[0])
+    ax.add_patch(Circle((0, 0), r0, fc='#8c8f9a', ec='none'))
+    for (a_, b_, r), c in zip(c0[1:], F.LINK_COLORS):                  # 運び始め（薄く）
+        F.capsule(ax, a_, b_, r, c)
+    for p in ax.patches[1:]:
+        p.set_alpha(0.28)
+    n0 = len(ax.patches)
+    for (a_, b_, r), c in zip(c1[1:], F.LINK_COLORS):                  # 止めた姿勢
+        F.capsule(ax, a_, b_, r, c)
+    # 旋回の矢印（軸のまわり、A から B へ。先端より少し外を回す）
+    R = 0.98
+    tA, tB = np.arctan2(A_nom[1], A_nom[0]), np.arctan2(tg[1], tg[0])
+    tt = np.linspace(tA - 0.05, tB + 0.09, 80)
+    ax.plot(R * np.cos(tt), R * np.sin(tt), color=ACCENT, lw=3.5, zorder=3)
+    arrow(ax, (R * np.cos(tt[-2]), R * np.sin(tt[-2])), (R * np.cos(tB + 0.04), R * np.sin(tB + 0.04)), color=ACCENT, lw=3.5, ms=26)
+    ax.text(1.05, 0.0, '旋回 90°', fontsize=FS, color=ACCENT, fontweight='bold', ha='left', va='center')
+    # 荷物（先端に持つ 15 kg）
+    for tip, al in ((tipA, 0.35), (tipB, 1.0)):
+        ax.add_patch(Rectangle((tip[0] - 0.08, tip[1] - 0.08), 0.16, 0.16, fc='#374151', ec='none', alpha=al, zorder=6))
+    ax.text(tipB[0] - 0.12, tipB[1] - 0.03, '荷物 15 kg', color=INK, fontsize=FS - 4, fontweight='bold', ha='right', va='center', zorder=7)
+    ax.text(A_nom[0] + 0.02, A_nom[1] + 0.13, 'A（運び始め）', fontsize=FS, color=INK, ha='center', va='bottom')
+    ax.text(tg[0] + 0.02, tg[1] - 0.13, 'B（ここで止める）', fontsize=FS, color=INK, ha='center', va='top', fontweight='bold')
+    ax.text(-0.13, -0.16, '肩の軸', fontsize=FS - 4, color=MUTED, ha='center', va='top')
+    ax.set_xlim(-0.35, 1.45); ax.set_ylim(-0.95, 0.95)
+    ax.set_aspect('equal'); ax.set_axis_off()
+
+    # ── 右: 腕の面で見た図（軸からの水平距離と高さ。A でも B でも同じ高さ・距離） ──
+    bx = fig.add_axes([0.52, 0.13, 0.46, 0.78])
+    bx.set_title('横から見た図（腕の面）', fontsize=FS, color=INK, pad=6)
+
+    def rz(p):
+        return np.array([np.hypot(p[0], p[1]) * np.sign(np.cos(np.arctan2(p[1], p[0]) - tB)), p[2]])
+    bx.plot([-0.3, 1.25], [0, 0], color='#9ca3af', lw=2)
+    rp = float(gs[0])
+    F.capsule(bx, (0, rp), rz(c1[0][1]), rp, '#8c8f9a')                    # 柱
+    for (a_, b_, r), c in zip(c1[1:], F.LINK_COLORS):
+        F.capsule(bx, rz(a_), rz(b_), r, c)
+    tip2 = rz(tipB)
+    bw, bh, gap = 0.20, 0.12, 0.16                                      # 先端のリンクに重ならないよう、長めに吊るす
+    bx.plot([tip2[0], tip2[0]], [tip2[1], tip2[1] - gap], color=INK, lw=1.5, zorder=4)
+    bx.add_patch(Rectangle((tip2[0] - bw / 2, tip2[1] - gap - bh), bw, bh, fc='#374151', ec='none', zorder=5))
+    bx.text(tip2[0], tip2[1] - gap - bh / 2, '15 kg', color='white', fontsize=FS - 4, fontweight='bold', ha='center', va='center', zorder=6)
+    # 寸法（先端の位置: 軸から 0.8 m、高さ 0.8 m）
+    yd = 1.02
+    bx.annotate('', xy=(0, yd), xytext=(0.8, yd), arrowprops=dict(arrowstyle='<->', color=MUTED, lw=1.8))
+    bx.plot([0.8, 0.8], [tip2[1] + 0.04, yd + 0.02], color=MUTED, lw=1, ls=':')
+    bx.plot([0, 0], [rz(c1[0][1])[1] + 0.06, yd + 0.02], color=MUTED, lw=1, ls=':')
+    bx.text(0.4, yd + 0.03, '0.8 m', fontsize=FS - 2, color=MUTED, ha='center', va='bottom')
+    xd = 1.08
+    bx.annotate('', xy=(xd, 0), xytext=(xd, 0.8), arrowprops=dict(arrowstyle='<->', color=MUTED, lw=1.8))
+    bx.plot([tip2[0] + 0.03, xd + 0.02], [0.8, 0.8], color=MUTED, lw=1, ls=':')
+    bx.text(xd + 0.03, 0.4, '0.8 m', fontsize=FS - 2, color=MUTED, ha='left', va='center')
+    bx.set_xlim(-0.3, 1.35); bx.set_ylim(-0.08, 1.18)
+    bx.set_aspect('equal'); bx.set_axis_off()
+
+    fig.text(0.5, 0.035, '合格：5 回とも B に止まり、最後の 1 秒間ずっと B から 35.5 mm 以内にある（何秒で着くかは問わない）',
+             fontsize=FS - 3, color=INK, ha='center', va='center')
+    save(fig, 'carry_task.png')
+    print(f'   A（運び始めの先端）{tipA.round(3)}  B（最後の先端）{tipB.round(3)}  目標 {tg.round(4)}')
 
 
 if __name__ == '__main__':
