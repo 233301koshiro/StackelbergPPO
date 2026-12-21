@@ -230,6 +230,8 @@ def _walls(d, xml):
     inner = float(side[0].get('pos').split()[1]) - float(side[0].find('geom').get('size').split()[1])
     # 壁の上端。腕の表面（点の z − 半径）がこれより上なら壁の上空を通っただけで、壁には入っていない（_blk3d は z 0.31 以上で越えていた）
     top = float(side[0].get('pos').split()[2]) + float(side[0].find('geom').get('size').split()[2])
+    # Bug 139: 壁の下端。ホッケーの壁は宙に浮いた箱（z 0.1525〜0.2725）で、下は床まで空いている
+    bot = float(side[0].get('pos').split()[2]) - float(side[0].find('geom').get('size').split()[2])
     # Bug 138: 側壁が x のどこからどこまであるか。腕は根本（x 0）の近くで |y| > 内面に出ても、壁より手前なら壁に入っていない
     wx = float(side[0].get('pos').split()[0]); wsx = float(side[0].find('geom').get('size').split()[0])
     x0, x1 = wx - wsx, wx + wsx
@@ -240,8 +242,12 @@ def _walls(d, xml):
         xp, xm, bo, rad = _caps(d, e)
         tip = (xp + np.einsum('tlij,lj->tli', xm, bo))[:, 1:]
         ay = np.abs(tip[:, :, 1])
-        below = tip[:, :, 2] - rad[None, 1:] < top
-        below &= (tip[:, :, 0] + rad[None, 1:] > x0 + 0.02) & (tip[:, :, 0] - rad[None, 1:] < x1 - 0.02)   # Bug 138。y と同じ 2 cm の許し
+        # Bug 138: x は側壁の範囲（y と同じ 2 cm の許し）。Bug 139: xz 面で壁の断面 [x0+0.02, x1−0.02] × [bot, top] と
+        #   点の距離が半径より小さいときだけ数える。x・z を別々に許すと、壁の手前の下の角のそば
+        #   （hockey_fl_s2_nxag_z: 端 (0.082, −0.81, 0.098)・半径 0.088、本当の壁の箱への食い込みは約 1 mm）を数えていた
+        dx = np.maximum(np.maximum(x0 + 0.02 - tip[:, :, 0], tip[:, :, 0] - (x1 - 0.02)), 0.0)
+        dz = np.maximum(np.maximum(bot - tip[:, :, 2], tip[:, :, 2] - top), 0.0)
+        below = np.hypot(dx, dz) < rad[None, 1:]
         ty = max(ty, float(np.where(below, ay, 0.0).max()))
         over = max(over, float(np.where(below, 0.0, ay).max()))
     bad = []
@@ -251,7 +257,7 @@ def _walls(d, xml):
         bad.append(f'腕 |y| {ty:.2f}')
     if bad:
         return False, f'⛔ 側壁の内面 {inner:.2f} を越えた: {", ".join(bad)}（Bug 39・9-93 型）'
-    up = f'。壁の上空（上端 {top:.3f} より上）は |y| {over:.2f} まで' if over > inner + 0.02 else ''
+    up = f'。壁の外（上端 {top:.3f} より上・下端 {bot:.3f} より下・壁の手前）は |y| {over:.2f} まで' if over > inner + 0.02 else ''
     return True, f'壁の内側（パック |y| ≤ {py:.2f}・腕 ≤ {ty:.2f}、内面 {inner:.2f}）{up}'
 
 
