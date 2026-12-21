@@ -10,6 +10,9 @@
 #     0 話なら relax（3 cm・0.1 m/s）。起動の引数で必ずどちらかを指定する（指定が無ければ起動しない）。
 #       bash scripts/queue_1223_suction.sh keep   または   bash scripts/queue_1223_suction.sh relax
 #     relax の run は名前に r3 を付ける（suc15r3・conv15r3）。
+#     ⭐ 12-21: 試運転で見えた数は全部 0（ワーカーのログ 0/100×4・epoch 30 の再生 0/5、先端と P の最小 58〜118 mm を 2〜3 m/s で通過）。
+#       ユーザーが「本番の速さと距離の基準をもうちょい緩めよう」で 10 cm・0.5 m/s を選んだ（登録の 2 択の外）。引数 relax10、run 名に r10（suc15r10・conv15r10）
+#       bash scripts/queue_1223_suction.sh relax10
 #   合否: best の全 5 話で「吸った、かつ最後の 1 秒ずっと B から 35.5 mm 以内」（scripts/judge_suction_carry.py）。
 #   ⭐ queue_1222_tilt.sh（こぼさずに運ぶ）が起動を終えてから、2 本の枠が空いたら起動する。先のキューは書き換えない。
 set -u
@@ -17,7 +20,8 @@ MODE=${1:-}
 case "$MODE" in
   keep)  RAD=0.01; SPD=0.05; TAG="";;
   relax) RAD=0.03; SPD=0.1;  TAG="r3";;
-  *) echo "⛔ 引数に keep（試運転で 1 話でも吸えた）か relax（0 話）を指定する。決まりは系譜 9-380「① の試運転」"; exit 2;;
+  relax10) RAD=0.10; SPD=0.5; TAG="r10";;   # 12-21 ユーザーの決定（登録の 2 択の外。系譜 9-380「① の試運転」の 12-21 の追記）
+  *) echo "⛔ 引数に keep（試運転で 1 話でも吸えた）・relax（0 話）・relax10（12-21 のユーザーの決定）のどれかを指定する。決まりは系譜 9-380「① の試運転」"; exit 2;;
 esac
 cd /userdir/StackelbergPPO
 Q=single_run/queue_1223_suction.log
