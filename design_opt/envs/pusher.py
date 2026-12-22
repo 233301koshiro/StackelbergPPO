@@ -260,18 +260,25 @@ class PusherEnv(MujocoEnv, utils.EzPickle):
                 #   運び始め（吸盤なら吸った時、そうでなければ実行の段の始め）に鉛直だった向きが θ を超えて傾いたら、
                 #   こぼれたとして話を終え、残りの step はこぼれた所の距離（reward_fwd）で埋める。新しい係数は無い。
                 #   埋めないと、報酬が負なので早く終わるほど得になり、こぼすことを覚える。⚠️ 既定（指定なし）では何もしない
+                #   ⭐ 12-22（系譜 9-380 の読み 84、ユーザー「いいよ」）: `+reward_specs.tilt_spill_fill=start` なら、埋める距離を
+                #   「運び始めの距離」（こぼした荷物は届いていない＝何も運んでいないのと同じ）にする。既定 `here`（こぼれた所の距離）では、
+                #   B の直前でこぼすのと B に止めてこぼさないのとで報酬の差が小さく、読み 80 は 10 話とも B の直前でこぼした（epoch 11・40・50）
                 if self.cfg.reward_specs.get('tilt_max_deg') is not None:
                     tilt = self._tilt_now()
                     _info['tilt_deg'] = tilt
+                    if tilt is not None and getattr(self, '_tilt_d0', None) is None:
+                        self._tilt_d0 = float(reward_fwd_cube)      # 運び始め（傾きの基準を取った後の最初の step）の距離の報酬
                     if tilt is not None and tilt > float(self.cfg.reward_specs.get('tilt_max_deg')) and not termination:
                         rest = max(0, int(self.cfg.done_condition.get('max_nsteps', 1000)) - int(self.control_nsteps))
-                        reward = reward + rest * reward_fwd * self.cfg.reward_specs.get('exec_reward_scale', 1.0)
+                        fill = self._tilt_d0 if self._tilt_fill_mode() == 'start' else reward_fwd
+                        reward = reward + rest * fill * self.cfg.reward_specs.get('exec_reward_scale', 1.0)
                         termination = True
                         _info['spilled'] = True
                         self._tilt_spilled = True
                         if not getattr(self, '_tilt_said', False):
                             print(f'[tilt] ⭐ こぼれた（この worker で最初）: step {self.control_nsteps}・傾き {tilt:.1f}° ＞ '
-                                  f'{self.cfg.reward_specs.get("tilt_max_deg")}°・残り {rest} step を距離 {-reward_fwd:.3f} で埋めた', flush=True)
+                                  f'{self.cfg.reward_specs.get("tilt_max_deg")}°・残り {rest} step を距離 {-fill:.3f} で埋めた'
+                                  f'（{self._tilt_fill_mode()}: ' + ('運び始めの距離' if self._tilt_fill_mode() == 'start' else 'こぼれた所の距離') + '）', flush=True)
                             self._tilt_said = True
                 return ob, reward, termination, truncation, _info
             elif use_target:
@@ -907,7 +914,13 @@ class PusherEnv(MujocoEnv, utils.EzPickle):
         name = self.robot.bodies[-1].name
         return np.asarray(self._body_xmat.get(name, np.eye(3)), float).reshape(3, 3)
 
+    def _tilt_fill_mode(self):
+        m = str(self.cfg.reward_specs.get('tilt_spill_fill', 'here'))
+        assert m in ('here', 'start'), f'tilt_spill_fill は here か start: {m}'
+        return m
+
     def _tilt_set_ref(self):
+        self._tilt_d0 = None
         if self.cfg.reward_specs.get('tilt_max_deg') is None:
             return
         self._tilt_u = self._tilt_tip_R().T @ np.array([0.0, 0.0, 1.0])
@@ -922,7 +935,7 @@ class PusherEnv(MujocoEnv, utils.EzPickle):
     def _tilt_reset(self):
         if not getattr(self, '_tilt_announced', False):
             print(f'[tilt] ⭐ 傾きの制約を使う: {self.cfg.reward_specs.get("tilt_max_deg")}° を超えたらこぼれたとして話を終え、'
-                  f'残りの step をその時の距離で埋める（基準は' + ('吸った時の姿勢' if self._suction_enabled() else '実行の段の始めの姿勢') + '）', flush=True)
+                  f'残りの step を' + ('運び始めの距離（tilt_spill_fill=start）' if self._tilt_fill_mode() == 'start' else 'その時の距離') + 'で埋める（基準は' + ('吸った時の姿勢' if self._suction_enabled() else '実行の段の始めの姿勢') + '）', flush=True)
             self._tilt_announced = True
             self._tilt_n = [0, 0]
         if getattr(self, '_tilt_counted', False):
@@ -933,6 +946,7 @@ class PusherEnv(MujocoEnv, utils.EzPickle):
         self._tilt_spilled = False
         self._tilt_counted = self.stage == 'execution'
         self._tilt_u = None
+        self._tilt_d0 = None              # 運び始めの距離は、基準を取った後の最初の step で取る
         if not self._suction_enabled():
             self._tilt_set_ref()
 

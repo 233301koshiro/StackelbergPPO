@@ -9,6 +9,8 @@
   ④ 手首を 20° にした姿勢では終わらない
   ⑤ 吸盤と組むと、吸う前は傾きを測らず（None）、吸った時の姿勢から測る
   ⑥ 指定なしでは info に傾きが出ない（既定は何もしない）
+  ⑦ `tilt_spill_fill=start`（12-22、読み 84）: 1 step 動かした後に B の側へ旋回させ手首 40° でこぼすと、残りの step を
+     こぼれた所ではなく運び始め（最初の step）の距離で埋める。2 話続けて、運び始めの距離が話ごとに取り直される
 
     E="$(python3 -c 'import json;print(" ".join(f"{k}={v}" for k,v in json.load(open("single_run/smoke_armA90_p0/launch_env.json")).items()))')"
     env $E USE_CHOREONOID=1 OMP_NUM_THREADS=1 timeout -k 10 300 /choreonoid_ws/install/bin/choreonoid --no-window \\
@@ -145,6 +147,26 @@ def main():
     _, r, term, trunc, info = env6.step(zero_act(env6))
     ok['⑥'] = 'tilt_deg' not in info
     print(f'⑥ 指定なし: info に傾き {"tilt_deg" in info}（期待 False）', flush=True)
+    env7 = make_env({'tilt_max_deg': TH, 'tilt_spill_fill': 'start'}, '_f')
+    ok7 = []
+    for ep, swing in enumerate((-0.6, -1.2)):
+        start(env7)
+        _, r, term, trunc, info = env7.step(zero_act(env7))
+        d0 = float(info['reward_breakdown'][0])
+        q = env7.data.qpos[:4].copy()
+        q[0] = Q_A[0] + swing
+        q[3] += np.radians(40.0)
+        put(env7, q, [0, 0, 0, 0])
+        _, r, term, trunc, info = env7.step(zero_act(env7))
+        rest = int(env7.cfg.done_condition.get('max_nsteps', 1000)) - int(env7.control_nsteps)
+        here = float(info['reward_breakdown'][0])
+        own = here + float(info['reward_ctrl'])
+        exp = own + rest * d0
+        ok7.append(bool(term and info.get('spilled', False) and abs(r - exp) < 1e-6 and abs(here - d0) > 0.05))
+        print(f'   話 {ep}: 運び始めの距離 {-d0:.3f} m・こぼれた所 {-here:.3f} m・傾き {info["tilt_deg"]:.1f}°・報酬 {r:.3f}（期待 {exp:.3f}、'
+              f'こぼれた所で埋めると {own + rest * here:.3f}）', flush=True)
+    ok['⑦'] = all(ok7)
+    print(f'⑦ start: 運び始めの距離で埋めた {ok7}', flush=True)
     print('判定 ' + ' '.join(f'{k}{"✅" if v else "❌"}' for k, v in sorted(ok.items())), flush=True)
 
 
