@@ -29,6 +29,11 @@ VMESH=data/test/A1/meshes; VGLB=data/test/A1/3D/A1.glb; EXTRA=
 # HIDE: 見えなくする物体（物理には残す）／MARK: 目標の印を出すか
 # CAM: 最初のカメラ（視点x,y,z,注視点x,y,z）。発表中はマウスで自由に動かせる
 case "$RUN" in
+  # ⭐ 2026-12-23: 旋回して運ぶ課題（系譜 9-373・9-380。金曜のミーティングのデモ用）。荷物は cfg の robot.payload_mass から描き、
+  #   仮想の仕切り・水の容器・吸盤の荷物とコンベアは run の reward_specs から eval_cnoid_viewer.py が描く（見た目だけ）。
+  #   A（出発の先端）と B（目標）に印と字。目標の球から床まで細い柱
+  *armA*)         HIDE=cube; MARK=1; CAM=-1.0,-2.2,2.4,0.45,0,0.4
+                  EXTRA="VIEWER_AB=1 CNOID_TARGET_MARK_POLE=0.006" ;;
   *hockey*)       HIDE=; MARK=1; CAM=0.9,-2.0,2.2,0.9,0,0.2
                   VMESH=data/test/hockey/meshes; VGLB=data/test/hockey/3D/hockey.glb
                   EXTRA="HOCKEY_WALL_RESTITUTION=0.75 HOCKEY_ARM_BLOCK=1"
