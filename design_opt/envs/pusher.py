@@ -801,6 +801,15 @@ class PusherEnv(MujocoEnv, utils.EzPickle):
         rs = self.cfg.reward_specs
         use_r = bool(rs.get('obstacle_link_radius', False))
         sweep = int(rs.get('obstacle_sweep', 1) or 1)
+        # ⭐ 2026-12-23（系譜 9-380 の読み 88、ユーザー「いいよ」）: `+reward_specs.obstacle_depth=top` なら、触れている点の深さを
+        #   「いちばん近い面まで」ではなく「上端からどれだけ下か」（上端 ＋ 半径 − 点の高さ）で測る。いちばん近い面までだと、厚さ 5 cm の
+        #   仕切りでは横の面が近く、上端より 2.5 cm 以上下なら高さに依らず 半径 ＋ 2.5 cm で一定になり、腕を上げても減点が減らない
+        #   （読み 82・83 の食い込みがどちらも 53〜55 mm、系譜 9-380 の 12-23 の見直し）。触れているか（深さ > 0）は今までと同じ判定なので、
+        #   判定器の「食い込み 0」の線の意味は変わらない（上端からの深さ ≥ いちばん近い面までの深さ ≥ 0）。⚠️ 既定 `near` では今までと同じ値
+        depth_mode = str(rs.get('obstacle_depth', 'near'))
+        if depth_mode not in ('near', 'top'):
+            raise ValueError(f'obstacle_depth は near か top: {depth_mode}')
+        top = depth_mode == 'top'
         prev = getattr(self, '_obs_prev_seg', None) if sweep >= 2 else None
         cur = {}
         worst = 0.0
@@ -834,13 +843,19 @@ class PusherEnv(MujocoEnv, utils.EzPickle):
                         inside = np.all((pts >= lo) & (pts <= hi), axis=1)
                         if not inside.any():
                             continue
-                        d = np.minimum(pts - lo, hi - pts).min(axis=1)
+                        d = (hi[2] - pts[:, 2]) if top else np.minimum(pts - lo, hi - pts).min(axis=1)
                         worst = max(worst, float(d[inside].max()))
                     else:
                         out = np.linalg.norm(np.maximum(lo - pts, 0.0) + np.maximum(pts - hi, 0.0), axis=1)
                         din = np.minimum(pts - lo, hi - pts).min(axis=1)
                         sd = np.where(out > 0.0, out, -din)
-                        worst = max(worst, float(np.max(r - sd)))
+                        pen = r - sd
+                        if top:
+                            hit = pen > 0.0
+                            if hit.any():
+                                worst = max(worst, float(np.max(hi[2] + r - pts[hit, 2])))
+                        else:
+                            worst = max(worst, float(np.max(pen)))
         if sweep >= 2:
             self._obs_prev_seg = cur
         return max(worst, 0.0)

@@ -64,7 +64,12 @@ def judge(run):
         return None
     rs = c.get('reward_specs') or {}
     print(f'  仕切り {[(lo.tolist(), hi.tolist()) for lo, hi in boxes]}  太さぶん膨らませる {rs.get("obstacle_link_radius")}  '
-          f'途中の姿勢 {rs.get("obstacle_sweep")}  減点の係数 {rs.get("obstacle_penalty_scale")}')
+          f'途中の姿勢 {rs.get("obstacle_sweep")}  減点の係数 {rs.get("obstacle_penalty_scale")}  '
+          f'深さの測り方 {rs.get("obstacle_depth", "near")}')
+    if rs.get('obstacle_depth', 'near') == 'top':
+        # ⭐ 2026-12-23（読み 88）: env の深さは「上端からどれだけ下か」。触れているか（> 0）は near と同じなので合否の線は変わらない。
+        #   下の「食い込みの最大」は上端からの深さで、「軌跡から測り直し」（いちばん近い面まで）より大きいのが正しい
+        print('  ⭐ obstacle_depth=top: 「食い込みの最大」は上端からの深さ（触れているかは near と同じ。合否の線は同じ）')
     if 'ep_obs_pen' not in d.files:
         print('  ⛔ 軌跡に ep_obs_pen が無い（2026-12-18 より前の record_arm_trace.py で再生した）。再生し直す')
         return None

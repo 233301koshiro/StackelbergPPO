@@ -15,6 +15,10 @@ A から B へ旋回すると必ず x 軸を横切る。
   ⑦ 仕切りはシミュレータに無い: 同じ姿勢・同じ行動で 10 step 進めた関節角が、仕切りの有無で一致する。
      info の `obstacle_pen_m` が出て、報酬の内訳の 2 つ目が −深さ
   ⑧ 指定なしでは障害物の箱は 0 個で、info に `obstacle_pen_m` が出ない（既定は何もしない）
+  ⭐ 2026-12-23（読み 88、`obstacle_depth=top`）。高さ 0.4 m の仕切り（読み 83 と同じ）で:
+  ⑨ 上端からの深さが、プローブの側で独立に書いた式（触れている点の 上端 ＋ 半径 − 高さ の最大）と一致する（旋回 0° で肩を 7 通り）
+  ⑩ 触れているか（深さ > 0）が、いちばん近い面まで（既定）と上端から（top）で一致する（旋回 ±0.4 rad・肩 7 通りの 63 姿勢）
+  ⑪ 腕を上げていくと、既定の深さは 0.025 ＋ 半径で平らなまま、上端からの深さは減っていく（平らさを直したことの確かめ）
 
     E="$(python3 -c 'import json;print(" ".join(f"{k}={v}" for k,v in json.load(open("single_run/smoke_armA90_p0/launch_env.json")).items()))')"
     env $E USE_CHOREONOID=1 OMP_NUM_THREADS=1 timeout -k 10 300 /choreonoid_ws/install/bin/choreonoid --no-window \\
@@ -189,6 +193,53 @@ def main():
     nbox = len(e_n._obstacle_boxes)
     ok['⑧'] = nbox == 0 and 'obstacle_pen_m' not in qs['指定なし'][1]
     print(f'⑧ 指定なし: 箱 {nbox} 個・info に深さ {"obstacle_pen_m" in qs["指定なし"][1]}（期待 0 個・False）', flush=True)
+
+    # ⑨ ⑩ ⑪ 上端からの深さ（2026-12-23、読み 88）
+    w4 = [0.15, -0.025, 0.0, 1.15, 0.025, 0.4]
+    b4 = {'virtual_obstacles': [w4], 'obstacle_penalty_scale': 1.0, 'obstacle_link_radius': True}
+    e_near = make_env(dict(b4), '_near4')
+    e_top = make_env({**b4, 'obstacle_depth': 'top'}, '_top4')
+    lo4, hi4 = np.asarray(w4[:3]), np.asarray(w4[3:])
+
+    def top_ref(env):
+        worst = 0.0
+        for _, pts, r in segs(env):
+            out = np.linalg.norm(np.maximum(lo4 - pts, 0) + np.maximum(pts - hi4, 0), axis=1)
+            din = np.minimum(pts - lo4, hi4 - pts).min(axis=1)
+            hit = (r - np.where(out > 0, out, -din)) > 0
+            if hit.any():
+                worst = max(worst, float(np.max(hi4[2] + r - pts[hit, 2])))
+        return worst
+    for e in (e_near, e_top):
+        start(e)
+    q1s = np.linspace(Q_A[1] - 0.6, Q_A[1] + 0.6, 7)
+    rows, same, exact = [], True, True
+    for yaw in (-0.4, 0.0, 0.4):
+        for q1 in q1s:
+            q = np.array([yaw, q1, *Q_A[2:]])
+            put(e_near, q); put(e_top, q)
+            pn, pt, pr = e_near._obstacle_penetration(), e_top._obstacle_penetration(), top_ref(e_top)
+            same &= (pn > 0) == (pt > 0)
+            exact &= abs(pt - pr) < 1e-9
+            if yaw == 0.0:
+                zmin = min(float(pts[:, 2].min()) for _, pts, _ in segs(e_top)[2:])
+                rows.append((q1, pn, pt, zmin))
+    ok['⑨'] = exact
+    ok['⑩'] = same
+    print('⑨⑪ 旋回 0°・肩の角度を変える（上腕より先の点の最も低い高さ z）: 既定の深さ / 上端からの深さ', flush=True)
+    for q1, pn, pt, zmin in rows:
+        print(f'   肩 {q1:+.3f} rad  z の最小 {zmin:.3f} m  既定 {pn*1000:6.1f} mm  上端から {pt*1000:6.1f} mm', flush=True)
+    # 既定の深さが頭打ち（0.025 ＋ 触れているリンクの半径。この雛形は太さの初期値 0.0535 なので約 78.5 mm）の姿勢どうしで、
+    # 肩を下げる（角度が大きい）ほど上端からの深さは大きく、5 cm 以上ひらく。⛔ 初稿は頭打ちを 55 mm（半径 30 mm の run）と決め打ちして ❌ になった
+    pmax = max(pn for _, pn, _, _ in rows)
+    plateau = sorted((q1, pn, pt) for q1, pn, pt, _ in rows if pn > pmax - 0.005)
+    flat = len(plateau) >= 3
+    dec = flat and all(plateau[i + 1][2] > plateau[i][2] for i in range(len(plateau) - 1)) \
+        and plateau[-1][2] - plateau[0][2] > 0.05
+    touching = plateau
+    ok['⑪'] = flat and dec
+    print(f'⑨ 独立に書いた式との一致 {exact}・⑩ 触れているかの一致（63 姿勢） {same}・'
+          f'⑪ 既定が頭打ち（{pmax*1000:.1f} mm から 5 mm 以内）の姿勢 {len(touching)} 個・その中で肩を下げるほど上端からの深さが大きく 5 cm 以上ひらく {dec}', flush=True)
     print('判定 ' + ' '.join(f'{k}{"✅" if v else "❌"}' for k, v in sorted(ok.items())), flush=True)
 
 
