@@ -347,7 +347,11 @@ USE_CHOREONOID=1 OMP_NUM_THREADS=1 /choreonoid_ws/install/bin/choreonoid \
 python3 scripts/plot_run.py <run>       # → single_run/<run>/trace/view.png（全リンクの z 最小を題に焼き込む）
 # ③ 動画が要るなら
 python3 scripts/render_arm_video.py
+# ④ Choreonoid の画面そのもの（2026-12-23）。画面を出さずに仮想の画面で撮り、png を Read で見る
+SNAP=<出力の接頭辞> SNAP_STEPS=1,250,1000 bash scripts/demo_cnoid.sh <run>
 ```
+
+- ⭐ **Choreonoid の画面は撮れる**（④。「画面録画は不採用」は動画の話）。手順と落とし穴は [評価スクリプト.md「Choreonoid の画面を撮る」](docs/リポジトリ説明/02_コードと実験/評価スクリプト.md)
 
 - 見たら [目視記録.md](docs/研究応用/台帳/目視記録.md) へ 1 行。記録に無い run は `check_before_conclusion.py` の 6 項目目「目視」が止める（9-155）
 - **②を飛ばさない。検査を何本通しても図を見る代わりにならない**（検査は見るべきと分かっている量しか見ない。9-154）
