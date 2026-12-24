@@ -864,7 +864,12 @@ class BodyGenAgent(AgentPPO):
         self.value_net.load_state_dict(new_value_dict, strict=if_strict)
 
         self.loss_iter = model_cp['loss_iter']
-        self.best_rewards = model_cp.get('best_rewards', self.best_rewards)
+        if getattr(cfg, 'resume_reset_best', 0):
+            # ⭐ 系譜 9-380 の読み 90: 制約なしで学んだ方策に傾きの制約を足して続けるとき、前の報酬での best を持ち越すと、
+            #   こぼす話の分だけ点が下がって best.p が更新されず、制約を知らない元の方策が判定に残る
+            self.logger.info(f'⭐ best の報酬を引き継がない（resume_reset_best=1）: checkpoint の {float(model_cp.get("best_rewards", float("nan"))):.2f} を捨て、{self.best_rewards:.2f} から測り直す')
+        else:
+            self.best_rewards = model_cp.get('best_rewards', self.best_rewards)
         if model_cp['obs_norm'] is not None and cfg.uni_obs_norm and not cfg.morph_prior and not cfg.control_prior and not cfg.reset_obs_norm:
             self.obs_norm.load_state_dict(model_cp['obs_norm'])
         # ⭐ Bug 133: 収益の正規化の統計。転用では読まない（obs_norm と同じ条件）

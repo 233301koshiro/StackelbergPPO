@@ -116,6 +116,8 @@ class Config:
         self.resume_adam_warmup = int(FLAG.get('resume_adam_warmup', 0))
         # ⭐ Bug 133: 収益の正規化の統計を持たない checkpoint から再開するとき、最初のバッチで価値の予測が実際の収益に合う物差し（std）を推定して入れる（0 で無効）
         self.resume_ret_norm_calib = int(FLAG.get('resume_ret_norm_calib', 0))
+        # ⭐ 系譜 9-380 の読み 90: 報酬を変えて続きを学ぶとき、checkpoint の best の報酬（前の報酬での点）を引き継がない（0 で今までと同じ）
+        self.resume_reset_best = int(FLAG.get('resume_reset_best', 0))
         # ⭐ 研究方針「形の補正は、制御が描いた形を使いこなしてから始める」（2026-12-14）: 両方 0 なら最初から形を学習する（今までと同じ）
         self.design_start_epoch = int(FLAG.get('design_start_epoch', 0))
         self.design_start_ctrl_std = float(FLAG.get('design_start_ctrl_std', 0.0))
@@ -152,7 +154,7 @@ class Config:
                   'save_model_interval', 'norm_advantage', 'max_grad_norm', 'uni_obs_norm', 'norm_return',
                   'reward_shift', 'xml_name', 'planner_demean', 'enable_wandb', 'group', 'skel_entropy_coef',
                   'attr_entropy_coef', 'control_entropy_coef', 'skel_transform_nsteps', 'reset_epoch',
-                  'reset_obs_norm', 'resume_adam_warmup', 'resume_ret_norm_calib', 'design_start_epoch', 'design_start_ctrl_std', 'design_zero_init', 'skel_uniform_prob', 'stack_follower_steps', 'lamda', 'fisher_correct',
+                  'reset_obs_norm', 'resume_adam_warmup', 'resume_ret_norm_calib', 'resume_reset_best', 'design_start_epoch', 'design_start_ctrl_std', 'design_zero_init', 'skel_uniform_prob', 'stack_follower_steps', 'lamda', 'fisher_correct',
                   'stabilize_fisher', 's_gradient_limit', 'gradient_ratio_limit', 'morph_prior', 'control_prior',
                   'fix_skeleton')
     _BOTH = ('policy_specs', 'obs_specs', 'value_specs', 'env_specs', 'reward_specs', 'robot_param_scale', 'fix_base', 'restore_dir')
