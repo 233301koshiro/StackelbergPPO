@@ -19,6 +19,8 @@ A から B へ旋回すると必ず x 軸を横切る。
   ⑨ 上端からの深さが、プローブの側で独立に書いた式（触れている点の 上端 ＋ 半径 − 高さ の最大）と一致する（旋回 0° で肩を 7 通り）
   ⑩ 触れているか（深さ > 0）が、いちばん近い面まで（既定）と上端から（top）で一致する（旋回 ±0.4 rad・肩 7 通りの 63 姿勢）
   ⑪ 腕を上げていくと、既定の深さは 0.025 ＋ 半径で平らなまま、上端からの深さは減っていく（平らさを直したことの確かめ）
+  ⭐ 2026-12-24（読み 89、減点の係数 10）:
+  ⑫ `obstacle_penalty_scale=10` で、触れている姿勢から 1 step 進めた報酬の内訳が −10 × 深さ、info の深さは係数 1 と同じ（判定器が読む値は係数に依らない）
 
     E="$(python3 -c 'import json;print(" ".join(f"{k}={v}" for k,v in json.load(open("single_run/smoke_armA90_p0/launch_env.json")).items()))')"
     env $E USE_CHOREONOID=1 OMP_NUM_THREADS=1 timeout -k 10 300 /choreonoid_ws/install/bin/choreonoid --no-window \\
@@ -240,6 +242,16 @@ def main():
     ok['⑪'] = flat and dec
     print(f'⑨ 独立に書いた式との一致 {exact}・⑩ 触れているかの一致（63 姿勢） {same}・'
           f'⑪ 既定が頭打ち（{pmax*1000:.1f} mm から 5 mm 以内）の姿勢 {len(touching)} 個・その中で肩を下げるほど上端からの深さが大きく 5 cm 以上ひらく {dec}', flush=True)
+    # ⑫ 減点の係数 10（2026-12-24、読み 89）
+    e_10 = make_env({**b4, 'obstacle_depth': 'top', 'obstacle_penalty_scale': 10.0}, '_top4x10')
+    q12, got = np.array([0.0, *Q_A[1:]]), {}
+    for name, e in (('1', e_top), ('10', e_10)):
+        start(e)
+        put(e, q12)
+        _, _, _, _, info = e.step(zero_act(e))
+        got[name] = (float(info['obstacle_pen_m']), float(info['reward_breakdown'][1]))
+    ok['⑫'] = got['1'][0] > 0 and abs(got['1'][0] - got['10'][0]) < 1e-9 and abs(got['10'][1] + 10 * got['10'][0]) < 1e-9
+    print(f'⑫ 係数 1: 深さ {got["1"][0]:.5f}・内訳 {got["1"][1]:.5f} / 係数 10: 深さ {got["10"][0]:.5f}・内訳 {got["10"][1]:.5f}（期待 深さは同じ・内訳は −10 × 深さ）', flush=True)
     print('判定 ' + ' '.join(f'{k}{"✅" if v else "❌"}' for k, v in sorted(ok.items())), flush=True)
 
 
