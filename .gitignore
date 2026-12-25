@@ -134,3 +134,7 @@ docs/研究応用/輪講/*.zip
 *.zip
 *.npz
 *.npy
+
+# 外部スキル natural-japanese（日本語の文書を書く・直すスキル、MIT）。CLAUDE.md §12 で使う。他人のコードなので公開リポジトリへ出さない
+# 入手元: https://github.com/coji/natural-japanese の skills/natural-japanese（2026-12-26 に v2.0.0、コミット 840bd40 を取得）。検査スクリプトの実行に uv が要る
+.claude/skills/natural-japanese/
