@@ -183,7 +183,7 @@ AIST が開発した剛体物理エンジンの設定と制御を担うノード
 
 ### `ChoreonoidSimWorld`（本プロジェクト独自）
 
-[khrylib/rl/envs/common/mujoco_env_choreonoid.py](../../khrylib/rl/envs/common/mujoco_env_choreonoid.py) に定義。上記の Choreonoid 組み込みクラスを操作するラッパー。アイテムツリーの組み立て・URDF ロード・物理ステップ・状態読み取り・リセットなど、Choreonoid 固有の操作をすべてここに集約している。
+[khrylib/rl/envs/common/mujoco_env_choreonoid.py](../../../khrylib/rl/envs/common/mujoco_env_choreonoid.py) に定義。上記の Choreonoid 組み込みクラスを操作するラッパー。アイテムツリーの組み立て・URDF ロード・物理ステップ・状態読み取り・リセットなど、Choreonoid 固有の操作をすべてここに集約している。
 
 ### `ChoreonoidEnv`（本プロジェクト独自）
 
@@ -366,10 +366,10 @@ train.py: for epoch in range(max_epoch):
 
 | 用途 | ファイル |
 |------|---------|
-| 学習 | [`scripts/choreonoid_train.py`](../../scripts/choreonoid_train.py) → [`design_opt/train.py`](../../design_opt/train.py) |
-| 評価（数値） | [`scripts/eval_cnoid_numerical.py`](../../scripts/eval_cnoid_numerical.py) |
-| 評価（動画） | [`scripts/eval_cnoid_visual.py`](../../scripts/eval_cnoid_visual.py) |
-| 評価（GUI） | [`scripts/eval_cnoid_viewer.py`](../../scripts/eval_cnoid_viewer.py) |
+| 学習 | [`scripts/choreonoid_train.py`](../../../scripts/choreonoid_train.py) → [`design_opt/train.py`](../../../design_opt/train.py) |
+| 評価（数値） | [`scripts/eval_cnoid_numerical.py`](../../../scripts/eval_cnoid_numerical.py) |
+| 評価（動画） | [`scripts/eval_cnoid_visual.py`](../../../scripts/eval_cnoid_visual.py) |
+| 評価（GUI） | [`scripts/eval_cnoid_viewer.py`](../../../scripts/eval_cnoid_viewer.py) |
 
 ### メソッド定義場所
 

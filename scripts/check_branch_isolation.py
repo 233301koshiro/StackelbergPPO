@@ -80,7 +80,12 @@ MAIN_OK_RUNS = {
                                  | {f'probe_b134_e2e_a1v_reach_p15_fl_z08_lt{s}_vp_nx' for s in ('', '_s2', '_s3')} | {'probe_b134_e2e_a1v_armA_p15_fl_vp_nxag'}
                                  | {'smoke_armA90_p15_tilt30', 'smoke_armA90_p15_tilt30_cfgtest', 'smoke_armA90_p15_wall', 'smoke_armA90_p15_wall_cfgtest',
                                     'smoke_hockey_fl_nxag', 'smoke_hockey_fl_nxag2', 'smoke_suction_p15', 'smoke_suction_p15_cfgtest'}
-                                 | {f'e2e_a1v_armA90_{t}15r10_fl{s}_vp_nxag{x}' for t in ('suc', 'conv') for s in ('', '_s2') for x in ('_z', '_fz')},
+                                 | {f'e2e_a1v_armA90_{t}15r10_fl{s}_vp_nxag{x}' for t in ('suc', 'conv') for s in ('', '_s2') for x in ('_z', '_fz')}
+                                 # 12-25 の監査: 12-22 以降の 9 本（仕切り 0.4 m の読み 83・88、こぼさずに運ぶの読み 84、読み 90 の試運転）と、起動前の読み 89 の 2 本・
+                                 #   読み 90 の 8 本（1 段目は傾きの制約なし・2 段目は tilt30ft）。どれも読み 74 の 15 kg の起動行を継ぎ、違うのは仕切り・傾き・報酬の指定だけ
+                                 | {f'e2e_a1v_armA90_p15_{t}_fl{s}_vp_nxag_z' for t in ('wall04', 'wall04top', 'wall04top10') for s in ('', '_s2')}
+                                 | {f'e2e_a1v_armA90_p15_{t}_fl{s}_vp_nxag{x}' for t in ('tilt30st', 'tilt30ft') for s in ('', '_s2') for x in ('_z', '_fz')}
+                                 | {f'e2e_a1v_armA90_p15_fl_s2_vp_nxag{x}' for x in ('_z', '_fz')} | {'smoke_tilt30ft_p15'},
                                  '縦型の荷物の答え合わせ（系譜 9-370 読み 66、queue_1129_payload20.sh）は、可動域の書き戻しが荷重を受けないよう'
                                  '腕の main の run で可動域をトルクで掛けると 11-29 夜にユーザーが決めた。cfg の _pay10_fixlen は 9-366 の書き戻しの run と'
                                  '共用なので run 名で許す（12-01）。目標 z 0.8 の確かめ直しの 3 本（読み 67、queue_1202_payload_z08.sh）と、'
