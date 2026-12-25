@@ -1,5 +1,5 @@
 <title>想定問答</title>
-<meta name="claude:search" content="修士論文の審査で聞かれそうな質問と答えを並べた想定問答のページ。発表の順・枚ごと・ジャンル別の流れで問いを絞り込み、30 秒の答えと言ってはいけないことを開いて読む。FAQ・質疑応答の準備帳に近い。">
+<meta name="claude:search" content="修士論文の審査で聞かれそうな質問と答えを並べた想定問答のページ。最優先の問いか話題で絞り込み、30 秒の答え・追加で聞かれたとき・言ってはいけないことを開いて読む。FAQ・質疑応答の準備帳に近い。">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -9,16 +9,16 @@
 /* 練習帳: 1 行目は突っ込みだけ。答えは押したときだけ開く（自分で言ってから開ける） */
 :root{
   --bg:#f5f7f6; --surface:#ffffff; --ink:#14201e; --ink-2:#4a5855; --ink-3:#74827f; --line:#dde4e1;
-  --accent:#17687a; --accent-soft:#e2eff2; --bad:#b8382c; --bad-soft:#f8e5e2; --star:#a86b00;
+  --accent:#17687a; --accent-soft:#e2eff2; --bad:#b8382c; --bad-soft:#f8e5e2;
   --f-body:"Zen Kaku Gothic New","Hiragino Sans","Noto Sans JP",system-ui,sans-serif;
   --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Menlo,monospace;
 }
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
   --bg:#111716; --surface:#192120; --ink:#e7eeec; --ink-2:#a9b6b3; --ink-3:#7f8d8a; --line:#2b3533;
-  --accent:#62b6c8; --accent-soft:#1d3237; --bad:#ef7464; --bad-soft:#3a1d19; --star:#e2a83f; color-scheme:dark}}
+  --accent:#62b6c8; --accent-soft:#1d3237; --bad:#ef7464; --bad-soft:#3a1d19; color-scheme:dark}}
 :root[data-theme="dark"]{
   --bg:#111716; --surface:#192120; --ink:#e7eeec; --ink-2:#a9b6b3; --ink-3:#7f8d8a; --line:#2b3533;
-  --accent:#62b6c8; --accent-soft:#1d3237; --bad:#ef7464; --bad-soft:#3a1d19; --star:#e2a83f; color-scheme:dark}
+  --accent:#62b6c8; --accent-soft:#1d3237; --bad:#ef7464; --bad-soft:#3a1d19; color-scheme:dark}
 *{box-sizing:border-box}
 body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:15px;line-height:1.7;
   padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:0 64px}
@@ -30,19 +30,16 @@ h1{font-size:26px;font-weight:700;letter-spacing:.02em;margin:0 0 4px}
 .bar{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);border-bottom:1px solid var(--line);
   display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding-block:10px}
 .tiers{display:flex;gap:4px;flex-wrap:wrap}
+.tiers button{white-space:nowrap;flex:none}
+@media (max-width:640px){.tiers{flex:1 1 100%;min-width:0;flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}}
 .tiers button{font:inherit;font-size:13px;padding:4px 10px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink-2);cursor:pointer}
 .tiers button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--bg)}
 #q{flex:1 1 180px;min-width:0;font:inherit;font-size:14px;padding:5px 10px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink)}
 #count{font-size:12px;color:var(--ink-3);font-family:var(--f-mono)}
 .card{border-bottom:1px solid var(--line);padding:14px 2px 12px}
 .meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px;color:var(--ink-3);margin-bottom:2px}
-.stars{color:var(--star);letter-spacing:.05em}
 .num{font-family:var(--f-mono)}
-.scene{border:1px solid var(--line);border-radius:4px;padding:0 6px;background:var(--surface)}
-/* ★★★ のうち先に固める問い（md の「#### まず」の表） */
 .first{border-radius:4px;padding:0 6px;background:var(--accent);color:var(--bg);font-weight:500}
-.sect{font-size:15px;font-weight:700;margin:22px 0 0;padding-top:6px;border-top:2px solid var(--ink)}
-.sect span{font-weight:400;font-size:12px;color:var(--ink-3);margin-left:8px}
 .q{font-size:16px;font-weight:700;margin:0 0 8px}
 .acts{display:flex;flex-wrap:wrap;gap:6px}
 .acts button{font:inherit;font-size:13px;line-height:1.4;padding:4px 10px;border-radius:6px;border:1px solid var(--line);background:var(--surface);color:var(--ink-2);cursor:pointer}
@@ -62,34 +59,19 @@ h1{font-size:26px;font-weight:700;letter-spacing:.02em;margin:0 0 4px}
 .md a{color:var(--accent)}
 .empty{color:var(--ink-3);padding:24px 0}
 .note{font-size:12px;color:var(--ink-3);margin:10px 0 0}
-/* 流れ: ジャンルごとに、教授の問いを入口から追い質問へ。字下げが深さ */
-.genre{font-size:17px;font-weight:700;margin:26px 0 2px;padding-top:6px;border-top:2px solid var(--ink)}
-.genre:first-child{margin-top:12px}
-.card.turn{margin-left:calc(var(--d) * 16px);padding-left:10px;border-left:2px solid var(--line)}
-.card.turn[data-d="0"]{border-left-color:var(--accent)}
-.who{font-size:12px;color:var(--ink-3)}
-.depth{font-family:var(--f-mono);font-size:12px;color:var(--ink-3)}
-.hole{margin-left:calc(var(--d) * 16px);padding:10px 12px;margin-block:10px;border:1px dashed var(--bad);border-radius:8px;color:var(--ink-2);font-size:14px}
-.hole b{color:var(--bad);font-weight:500}
+.topic{font-size:17px;font-weight:700;margin:26px 0 2px;padding-top:6px;border-top:2px solid var(--ink)}
+.topic:first-child{margin-top:12px}
 </style>
 
 <div class="wrap">
 <header class="top">
   <h1>想定問答</h1>
-  <p class="lead">発表で聞かれそうな突っ込みを、聞かれやすい順に。「枚ごと」はスライドを見てまず聞かれる確認の問いを、デッキの枚の順に並べたもの。まず自分で答えてから「30 秒の答え」を開く。「流れ」はジャンルごとに、答えた後にどこへ掘られるかを会話の順に並べたもの。</p>
-  <p class="note">★★★ スライドを見ただけで出る　★★ 結果に踏み込むと出る　★ 論文を読んだ人から出る。「まず」は ★★★ のうち先に固める問いで、並びはデッキの順。元の md（想定問答.md）の写しで、正は md。</p>
+  <p class="lead">修士論文の審査で聞かれそうな問いを、話題の順に並べたもの。まず自分で答えてから「30 秒の答え」を開く。</p>
+  <p class="note">「最優先」は先に準備する問い。正は元の md（想定問答.md）で、このページは写し。</p>
 </header>
 <div class="bar">
-  <div class="tiers" role="group" aria-label="段">
-    <button type="button" data-t="slide" aria-pressed="false">枚ごと</button>
-    <button type="button" data-t="first" aria-pressed="false">まず</button>
-    <button type="button" data-t="3" aria-pressed="true">★★★</button>
-    <button type="button" data-t="2" aria-pressed="false">★★</button>
-    <button type="button" data-t="1" aria-pressed="false">★</button>
-    <button type="button" data-t="all" aria-pressed="false">すべて</button>
-    <button type="button" data-t="flow" aria-pressed="false">流れ</button>
-  </div>
-  <input id="q" type="search" placeholder="言葉で探す（例: seed、実機、ホッケー）" aria-label="言葉で探す">
+  <div class="tiers" role="group" aria-label="絞り込み" id="tabs"></div>
+  <input id="q" type="search" placeholder="言葉で探す（例: シード、実機、ギア比）" aria-label="言葉で探す">
   <span id="count"></span>
 </div>
 <main id="list"></main>
@@ -97,68 +79,34 @@ h1{font-size:26px;font-weight:700;letter-spacing:.02em;margin:0 0 4px}
 
 <script>
 const DATA=/*__DATA__*/[];
-const FLOW=/*__FLOW__*/[];
-const SLIDES=/*__SLIDES__*/[];
 const $=s=>document.querySelector(s);
 const md=s=>window.marked?marked.parse(s):`<pre style="white-space:pre-wrap">${s.replace(/[&<]/g,c=>c==="&"?"&amp;":"&lt;")}</pre>`;
 const esc=s=>s.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-let tier="3",query="";
-function card(it,turn){
-  const stars=it.tier>0?"★".repeat(it.tier):it.tier===0?"対象外":"目次に無い";
-  const acts=[];
-  if(it.short) acts.push(`<button type="button" class="a30" data-p="s">30 秒の答え</button>`);
-  if(it.taboo) acts.push(`<button type="button" class="ng" data-p="n">言ってはいけない</button>`);
-  acts.push(`<button type="button" data-p="f">全文</button>`);
-  const head=turn?`<span class="who">${turn.depth?"追い質問":"入口"}</span><span class="depth">${"›".repeat(turn.depth)}</span>`:"";
-  return `<article class="card${turn?" turn":""}" id="${it.id}"${turn?` data-d="${turn.depth}" style="--d:${turn.depth}"`:""}><div class="meta">${head}<span class="stars">${stars}</span>${it.first?`<span class="first">まず</span>`:""}<span class="num">${it.id.replace("-axes","（関節軸）")}</span>${it.scene?`<span class="scene">${esc(it.scene)}</span>`:""}</div>
-  <h2 class="q">${esc(turn?turn.say:it.lay)}</h2><div class="acts">${acts.join("")}</div>
+const TOPICS=[...new Set(DATA.map(d=>d.topic))];
+let tab="star",query="";
+$("#tabs").innerHTML=[["star","最優先"],["all","すべて"],...TOPICS.map((t,i)=>[String(i),t])].map(([k,l])=>`<button type="button" data-t="${k}">${esc(l)}</button>`).join("");
+function select(k){tab=k;document.querySelectorAll("#tabs button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.t===k?"true":"false"))}
+function card(it){
+  const acts=[`<button type="button" class="a30" data-p="s" aria-expanded="false">30 秒の答え</button>`];
+  if(it.taboo) acts.push(`<button type="button" class="ng" data-p="n" aria-expanded="false">言ってはいけない</button>`);
+  acts.push(`<button type="button" data-p="f" aria-expanded="false">根拠と追加の問い</button>`);
+  return `<article class="card" id="${it.id}"><div class="meta">${it.star?`<span class="first">最優先</span>`:""}<span class="num">${it.id}</span></div>
+  <h3 class="q">${esc(it.lay)}</h3><div class="acts">${acts.join("")}</div>
   <div class="panel short" data-k="s" hidden>${esc(it.short)}</div>
   <div class="panel ngp md" data-k="n" hidden></div>
   <div class="panel md" data-k="f" hidden></div></article>`;
 }
-function renderFlow(){
-  const byId=Object.fromEntries(DATA.map(d=>[d.id,d]));
-  let n=0;
-  $("#list").innerHTML=FLOW.map(g=>`<h2 class="genre">${esc(g.genre)}</h2>`+g.items.map(t=>{
-    if(!t.id||!byId[t.id]) return `<div class="hole" style="--d:${t.depth}"><b>まだ Q が無い追い質問</b>「${esc(t.say)}」${t.note?`<br>${esc(t.note)}`:""}</div>`;
-    n++; return card(byId[t.id],t);
-  }).join("")).join("");
-  $("#count").textContent=`${n} 問・${FLOW.length} ジャンル`;
-}
-function renderSlides(){
-  const byId=Object.fromEntries(DATA.map(d=>[d.id,d]));
-  const q=query.trim().toLowerCase();
-  const rows=SLIDES.filter(r=>!q||(r.slide+r.q+r.a+r.show).toLowerCase().includes(q));
-  let last="",html="";
-  rows.forEach((r,i)=>{
-    if(r.slide!==last){html+=`<h2 class="genre">${esc(r.slide)}</h2>`;last=r.slide}
-    const deep=r.deep.filter(k=>byId[k]).map(k=>`<button type="button" class="jump" data-q="${k}">${k}</button>`).join("");
-    html+=`<article class="card" id="s${i}"><div class="meta">${r.star?`<span class="first">挙げた問い</span>`:""}<span class="scene">見せる: ${esc(r.show)}</span></div>
-    <h2 class="q">${esc(r.q)}</h2><div class="acts"><button type="button" class="a30" data-p="a">答え</button>${deep?`<span class="who">深掘り</span>${deep}`:""}</div>
-    <div class="panel short" data-k="a" hidden>${esc(r.a)}</div></article>`;
-  });
-  $("#list").innerHTML=rows.length?html:`<p class="empty">当てはまる問いはありません。</p>`;
-  $("#count").textContent=`${rows.length} 問`;
-}
 function render(){
-  if(tier==="slide") return renderSlides();
-  if(tier==="flow"&&!query.trim()) return renderFlow();
   const q=query.trim().toLowerCase();
-  const list=DATA.filter(it=>(tier==="all"||(tier==="first"?it.first:String(it.tier)===tier))&&(!q||(it.lay+it.title+it.short+it.full).toLowerCase().includes(q)));
-  let html=list.map(it=>card(it)).join("");
-  if(tier==="3"&&!q){   // ★★★ は「まず」と「その次」の 2 段に分けて見せる
-    const a=list.filter(it=>it.first),b=list.filter(it=>!it.first);
-    html=`<h2 class="sect">まず準備する<span>${a.length} 問・デッキの順</span></h2>`+a.map(it=>card(it)).join("")
-        +`<h2 class="sect">その次<span>${b.length} 問</span></h2>`+b.map(it=>card(it)).join("");
-  }
-  $("#list").innerHTML=list.length?html:`<p class="empty">当てはまる問いはありません。段を「すべて」にするか、別の言葉で探してください。</p>`;
+  const list=DATA.filter(it=>(tab==="all"||(tab==="star"?it.star:it.topic===TOPICS[+tab]))&&(!q||(it.id+" "+it.lay+it.short+it.full).toLowerCase().includes(q)));
+  let last="",html="";
+  for(const it of list){if(it.topic!==last){html+=`<h2 class="topic">${esc(it.topic)}</h2>`;last=it.topic}html+=card(it)}
+  $("#list").innerHTML=html||`<p class="empty">当てはまる問いはありません。別の言葉で探してください。</p>`;
   $("#count").textContent=`${list.length} 問`;
 }
 document.addEventListener("click",e=>{
-  const t=e.target.closest(".tiers button");
-  if(t){tier=t.dataset.t;document.querySelectorAll(".tiers button").forEach(b=>b.setAttribute("aria-pressed",b===t?"true":"false"));render();return}
-  const j=e.target.closest(".jump");
-  if(j){tier="all";query="";$("#q").value="";document.querySelectorAll(".tiers button").forEach(x=>x.setAttribute("aria-pressed",x.dataset.t==="all"?"true":"false"));render();const el=document.getElementById(j.dataset.q);if(el)el.scrollIntoView({block:"start"});return}
+  const t=e.target.closest("#tabs button");
+  if(t){select(t.dataset.t);query="";$("#q").value="";render();return}
   const b=e.target.closest(".acts button");
   if(!b)return;
   const c=b.closest(".card"),k=b.dataset.p,open=b.getAttribute("aria-expanded")==="true";
@@ -167,11 +115,9 @@ document.addEventListener("click",e=>{
   if(open)return;
   b.setAttribute("aria-expanded","true");
   const p=c.querySelector(`.panel[data-k="${k}"]`),it=DATA.find(d=>d.id===c.id);
-  if(k==="a"){p.hidden=false;return}
-  if(k==="n"&&!p.dataset.done){p.innerHTML=md(it.taboo);p.dataset.done=1}
-  if(k==="f"&&!p.dataset.done){p.innerHTML=md(it.full);p.dataset.done=1}
+  if(k!=="s"&&!p.dataset.done){p.innerHTML=md(k==="n"?it.taboo:it.full);p.dataset.done=1}
   p.hidden=false;
 });
-$("#q").addEventListener("input",e=>{query=e.target.value;if(query&&tier!=="all"&&tier!=="slide"){tier="all";document.querySelectorAll(".tiers button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.t==="all"?"true":"false"))}render()});
-render();
+$("#q").addEventListener("input",e=>{query=e.target.value;if(query&&tab!=="all")select("all");render()});
+select("star");render();
 </script>

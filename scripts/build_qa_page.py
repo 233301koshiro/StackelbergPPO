@@ -1,26 +1,17 @@
 #!/usr/bin/env python3
-"""想定問答.md から、読むためのページ 想定問答.html を作る（2026-11-25）。
+"""想定問答.md から、読むためのページ 想定問答.html を作る（2026-11-25、12-25 に 50 問の構成へ合わせた）。
 
 md が正（③ 派生）。ページは md の写しなので、md を直したらこれを回し直し、
 Artifact に公開し直す（公開先は想定問答.md の冒頭）。
 
 取り出すもの:
-- 目次（「発表で聞かれる順の目次」）の ★★★ / ★★ の表: 順・場面・Q・素人の言い方
-- 目次の ★ の行と「対象外」の行に出てくる Q 番号
-- ★★★ の中の「#### まず」で始まる小見出しの下の表の Q（2026-12-02 夜）: 先に固める問いとして `first` を付け、
-  ページは「まず」の印・絞り込みのボタン・★★★ の「まず準備する／その次」の 2 段で見せる
-- 各 Q（見出し「## Q1:」「### Q7.」など）: 見出しの問い、直下の「🗣️ **30 秒**:」の行、
-  「言ってはいけない」を含む段落と「- ❌」の行、全文
-- 「枚ごとの素朴な問い」の節（2026-12-04）: 表の行（枚・問い・答え・見せる枚・深掘り）。ページの「枚ごと」で
-  デッキの枚の順に出る。答えは押したときだけ開き、深掘りの Q は押すとその Q へ飛ぶ。--check は、深掘りに
-  書いた Q が本文に無いもの（slide_deep_ids_without_section）も出す
-- 「ジャンル別の流れ」の節（2026-12-01）: ジャンルごとに、教授の問いを入口から追い質問の順に並べたもの。
-  字下げ 2 つで 1 段深い。ページの「流れ」で会話の順に出る。--check はこの節の重複と漏れ
-  （本文にあるのに流れに無い Q・流れにあるのに本文に無い Q）も出す
+- 「## 目次」: 話題（「### ① …」）と、その下の「- ⭐ Q111「…」」の行。⭐ は最優先の印
+- 各問い（「### Q111. 「…」」）: 直下の「> 🗣️ **30 秒**:」の行、「言ってはいけない」を含む段落、全文
+- 「まとめた・消した問い」の表: 古い番号の行き先。ページには出さず、--check で行き先が実在するかだけ見る
 
 使い方:
     python3 scripts/build_qa_page.py            # 想定問答.html を書く
-    python3 scripts/build_qa_page.py --check    # 書かずに件数だけ出す
+    python3 scripts/build_qa_page.py --check    # 書かずに件数と食い違いだけ出す（食い違いがあれば終了コード 1）
 """
 import json
 import os
@@ -40,25 +31,17 @@ def strip_links(md):
 
 
 def split_questions(text):
-    lines = text.split('\n')
+    """「### Q番号. 「…」」から次の見出し（## か ###）までを 1 問として取る。"""
     qs, cur = [], None
-    for ln in lines:
+    for ln in text.split('\n'):
         m = HEAD_RE.match(ln)
         if m:
-            if cur:
-                qs.append(cur)
-            cur = {'num': m.group(2), 'title': m.group(3).strip(), 'lines': []}
-            continue
-        if cur is not None:
+            cur = {'id': m.group(2), 'title': m.group(3).strip(), 'lines': []}
+            qs.append(cur)
+        elif re.match(r'^#{1,3} ', ln):
+            cur = None
+        elif cur is not None:
             cur['lines'].append(ln)
-    if cur:
-        qs.append(cur)
-    # Q14 は 2 つある（縦型のシード数・関節軸）。2 つ目を Q14-axes とする
-    seen = {}
-    for q in qs:
-        n = q['num']
-        seen[n] = seen.get(n, 0) + 1
-        q['id'] = n if seen[n] == 1 else f'{n}-axes'
     return qs
 
 
@@ -93,157 +76,86 @@ def taboo(lines):
     return '\n\n'.join(out)
 
 
+INDEX_LINE = re.compile(r'^- (⭐ )?(Q\d+)「(.+)」$')
+
+
+def section(text, head):
+    start = text.find('\n' + head)
+    if start < 0:
+        raise SystemExit(f'想定問答.md に「{head}」の節が無い')
+    end = text.find('\n---', start)
+    return text[start:end if end > 0 else len(text)]
+
+
 def parse_index(text):
-    """目次の表と ★ 行から、段・順・場面・素人の言い方を取る。"""
-    start = text.find('## ⭐⭐ 発表で聞かれる順の目次')
-    end = text.find('\n---', start)
-    block = text[start:end]
-    tier = None
-    first = False   # ⭐ 2026-12-02 夜: ★★★ の中の「#### まず」の表の Q に印を付ける（ページで先頭に出す）
-    info, order = {}, []
-    for ln in block.split('\n'):
-        if ln.startswith('#### '):
-            first = ln.startswith('#### まず')
-        elif ln.startswith('### '):
-            first = False
-        if ln.startswith('### ★★★'):
-            tier = 3
-        elif ln.startswith('### ★★'):
-            tier = 2
-        elif ln.startswith('### ★'):
-            tier = 1
-        elif ln.startswith('### 対象外'):
-            tier = 0
-        if tier in (3, 2) and ln.startswith('| ') and not ln.startswith('| 順') and not ln.startswith('|---'):
-            cells = [c.strip() for c in ln.strip('|').split('|')]
-            if len(cells) >= 4:
-                qcell = cells[2]
-                ids = re.findall(r'Q\d+b?', qcell)
-                for qid in ids:
-                    key = 'Q14-axes' if (qid == 'Q14' and '関節軸' in qcell) else qid
-                    if key in info:
-                        continue
-                    info[key] = {'tier': tier, 'scene': cells[1], 'lay': cells[3].strip('「」'), 'no': cells[0],
-                                 'first': tier == 3 and first}
-                    order.append(key)
-        elif tier in (1, 0) and ln and not ln.startswith('###') and not ln.startswith('>'):
-            body = re.sub(r'~~.*?~~', '', ln)
-            for qid in re.findall(r'Q\d+b?', body):
-                key = qid
-                if tier == 1 and qid == 'Q14':
-                    key = 'Q14'
-                if key in info:
-                    continue
-                info[key] = {'tier': tier, 'scene': '', 'lay': '', 'no': ''}
-                order.append(key)
-    return info, order
-
-
-FLOW_LINE = re.compile(r'^( *)- (Q\d+b?(?:（(?:関節軸|シード数)）)?|（未作成）)\s*「(.+?)」(.*)$')
-
-
-def parse_flow(text):
-    """「ジャンル別の流れ」の節から [{genre, items:[{depth, id, say, note}]}] を取る。"""
-    start = text.find('## 💬 ジャンル別の流れ')
-    if start < 0:
-        return []
-    end = text.find('\n---', start)
-    genres = []
-    for ln in text[start:end].split('\n'):
+    """目次から [{id, topic, star, lay}] を並び順のまま取る。"""
+    topic, rows, bad = '', [], []
+    for ln in section(text, '## 目次').split('\n'):
         if ln.startswith('### '):
-            genres.append({'genre': ln[4:].strip(), 'items': []})
-            continue
-        m = FLOW_LINE.match(ln)
-        if not m or not genres:
-            continue
-        ref = m.group(2)
-        qid = None
-        if ref != '（未作成）':
-            qid = 'Q14-axes' if ref == 'Q14（関節軸）' else re.sub(r'（.*）', '', ref)
-        genres[-1]['items'].append({'depth': len(m.group(1)) // 2, 'id': qid, 'say': m.group(3),
-                                    'note': m.group(4).strip().lstrip('—').strip()})
-    return genres
+            topic = ln[4:].strip()
+        elif ln.startswith('- '):
+            m = INDEX_LINE.match(ln)
+            if m:
+                rows.append({'id': m.group(2), 'topic': topic, 'star': bool(m.group(1)), 'lay': m.group(3)})
+            else:
+                bad.append(ln)
+    return rows, bad
 
 
-SLIDE_SEC = '## ⭐⭐ 枚ごとの素朴な問い'
-
-
-def parse_slides(text):
-    """「枚ごとの素朴な問い」の表から [{slide, q, star, a, show, deep:[Qid]}] を取る（2026-12-04）。"""
-    start = text.find(SLIDE_SEC)
-    if start < 0:
-        return []
-    end = text.find('\n---', start)
-    rows = []
-    for ln in text[start:end].split('\n'):
-        if not ln.startswith('| ') or ln.startswith('| 枚 |') or ln.startswith('|---'):
+def parse_retired(text):
+    """「まとめた・消した問い」の表から、古い番号と、行き先に書いた番号を取る。"""
+    old, dest = [], []
+    for ln in section(text, '## 🗑️ まとめた・消した問い').split('\n'):
+        if not ln.startswith('| Q'):
             continue
-        cells = [c.strip() for c in ln.strip().strip('|').split(' | ')]
-        if len(cells) != 5:
-            continue
-        slide, q, a, show, deep = cells
-        star = q.startswith('⭐')
-        rows.append({'slide': slide, 'q': q.lstrip('⭐').strip(), 'star': star, 'a': strip_links(a),
-                     'show': strip_links(show), 'deep': re.findall(r'Q\d+b?', deep)})
-    return rows
+        cells = [c.strip() for c in ln.strip().strip('|').split('|')]
+        # 「Q14（縦型のシード数）」のように括弧の付く番号は、同じ番号の片方だけをまとめたもの
+        old += re.findall(r'Q\d+b?(?![\db（])', cells[0])
+        dest += re.findall(r'Q\d+b?', cells[-1])
+    return old, dest
 
 
 def build(check=False):
     text = open(SRC, encoding='utf-8').read()
     qs = split_questions(text)
-    info, order = parse_index(text)
+    index, bad_lines = parse_index(text)
+    old, dest = parse_retired(text)
+    ids = [q['id'] for q in qs]
+    index_ids = [r['id'] for r in index]
     byid = {q['id']: q for q in qs}
     items = []
-    rank = {k: i for i, k in enumerate(order)}
-    for q in qs:
-        meta = info.get(q['id'], {'tier': -1, 'scene': '', 'lay': '', 'no': ''})
+    for r in index:
+        q = byid.get(r['id'])
+        if not q:
+            continue
         body = '\n'.join(q['lines']).strip()
         body = re.sub(r'^> 🗣️ \*\*30 秒\*\*:.*\n?', '', body, flags=re.M).strip()
-        body = re.sub(r'\n---\s*$', '', body).strip()
-        items.append({
-            'id': q['id'], 'num': q['num'], 'tier': meta['tier'], 'first': bool(meta.get('first')), 'scene': meta['scene'],
-            'lay': meta['lay'] or lay_question(q['title']), 'title': q['title'],
-            'short': short_answer(q['lines']), 'taboo': strip_links(taboo(q['lines'])),
-            'full': strip_links(body),
-        })
-    def sort_key(it):
-        if it['id'] in rank:
-            return (0, rank[it['id']])
-        n = int(re.sub(r'\D', '', it['num']) or 0)
-        return (1, n)
-    items.sort(key=sort_key)
-    missing = [k for k in order if k not in byid]
-    slides = parse_slides(text)
-    flow = parse_flow(text)
-    in_flow = [it['id'] for g in flow for it in g['items'] if it['id']]
-    stub = {q['id'] for q in qs if '重複したので' in q['title'] or '統合した' in q['title']}
-    stats = {
-        'questions': len(items),
-        'tier3': sum(1 for i in items if i['tier'] == 3),
-        'tier3_first': sum(1 for i in items if i['first']),
-        'tier2': sum(1 for i in items if i['tier'] == 2),
-        'tier1': sum(1 for i in items if i['tier'] == 1),
-        'excluded': sum(1 for i in items if i['tier'] == 0),
-        'not_in_index': [i['id'] for i in items if i['tier'] == -1],
-        'short_answers': sum(1 for i in items if i['short']),
-        'index_ids_without_section': missing,
-        'slide_questions': len(slides),
-        'slide_deep_ids_without_section': sorted({k for r in slides for k in r['deep'] if k not in byid}),
-        'flow_genres': len(flow),
-        'flow_open_holes': sum(1 for g in flow for it in g['items'] if not it['id']),
-        'flow_duplicates': sorted({k for k in in_flow if in_flow.count(k) > 1}),
-        'flow_ids_without_section': [k for k in in_flow if k not in byid],
-        'sections_not_in_flow': [q['id'] for q in qs if q['id'] not in in_flow and q['id'] not in stub],
+        items.append({'id': r['id'], 'topic': r['topic'], 'star': r['star'], 'lay': r['lay'],
+                      'short': short_answer(q['lines']), 'taboo': strip_links(taboo(q['lines'])),
+                      'full': strip_links(body)})
+    problems = {
+        '目次に無い問い': [i for i in ids if i not in index_ids],
+        '本文に無い問い': [i for i in index_ids if i not in ids],
+        '重複した番号': sorted({i for i in ids + index_ids if ids.count(i) > 1 or index_ids.count(i) > 1}),
+        '目次と本文で並びが違う': [] if ids == index_ids else ['並び'],
+        '目次と見出しの文が違う': [r['id'] for r in index if r['id'] in byid and lay_question(byid[r['id']]['title']) != r['lay']],
+        '読めない目次の行': bad_lines,
+        '30 秒の答えが無い': [q['id'] for q in qs if not short_answer(q['lines'])],
+        '行き先が実在しない': sorted({i for i in dest if i not in ids}),
+        '古い番号がまだ本文にある': [i for i in old if i in ids],
     }
-    print(json.dumps(stats, ensure_ascii=False))
+    # 本文の中で、まとめた・消した番号を指していないか
+    bodies = '\n'.join('\n'.join(q['lines']) for q in qs)
+    problems['本文が古い番号を指す'] = sorted({i for i in re.findall(r'Q\d+b?', bodies) if i not in ids})
+    problems = {k: v for k, v in problems.items() if v}
+    print(json.dumps({'questions': len(items), 'starred': sum(i['star'] for i in items),
+                      'topics': len({i['topic'] for i in items}), 'retired': len(old), 'problems': problems},
+                     ensure_ascii=False))
     if check:
-        return
+        sys.exit(1 if problems else 0)
     tpl_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'qa_page_template.html')
     tpl = open(tpl_path, encoding='utf-8').read()
-    data = json.dumps(items, ensure_ascii=False).replace('</', '<\\/')
-    html = tpl.replace('/*__DATA__*/[]', data)
-    html = html.replace('/*__SLIDES__*/[]', json.dumps(slides, ensure_ascii=False).replace('</', '<\\/'))
-    html = html.replace('/*__FLOW__*/[]', json.dumps(flow, ensure_ascii=False).replace('</', '<\\/'))
+    html = tpl.replace('/*__DATA__*/[]', json.dumps(items, ensure_ascii=False).replace('</', '<\\/'))
     open(OUT, 'w', encoding='utf-8').write(html)
     print(f'[write] {OUT} ({len(html)} bytes)')
 
