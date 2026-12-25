@@ -28,6 +28,8 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DOCS = ROOT / 'docs'
 TOC = DOCS / '目次.md'
+# 棚卸しの記録（2026-12-25 に 目次.md の末尾から移した）。前回の実施日はここの見出しから読む
+LOG = DOCS / 'リポジトリ説明/04_文書管理/棚卸しの記録.md'
 
 
 def is_frozen(path):
@@ -56,13 +58,13 @@ def last_commit_date(p: pathlib.Path):
 
 
 def _since_last_inventory(toc: str) -> str:
-    """目次.md の棚卸し記録から、前回実施日と経過日数を出す。"""
+    """棚卸しの記録.md の見出しから、前回実施日と経過日数を出す。"""
     import datetime
     # 「### 2026-11-19 の図の置き場の整理」のように日付の直後が「の」の見出しは、棚卸しの外の記録なので数えない
     # （2026-11-20 の棚卸しで、11-19 の整理を前回の棚卸しと読み、実際の前回 11-13 を隠していた）
     dates = sorted(re.findall(r'^###\s*(\d{4}-\d{2}-\d{2})(?!\s*の)', toc, re.M))
     if not dates:
-        return '⚠️ 目次.md に棚卸しの記録が見つからない（`### YYYY-MM-DD` の見出しで書く）'
+        return '⚠️ 棚卸しの記録.md に記録が見つからない（`### YYYY-MM-DD` の見出しで書く）'
     last = datetime.date.fromisoformat(dates[-1])
     days = (datetime.date.today() - last).days
     mark = '⭐' if days <= 7 else ('⚠️' if days <= 14 else '⛔')
@@ -83,8 +85,8 @@ def main() -> int:
     # ⭐ 前回の棚卸しからの経過日数を冒頭に出す（2026-09-25 追加）。
     #   ⚠️ **CLAUDE.md には「週に1回」と散文で書いてあったが、17 日守られていなかった。**
     #   ⭐ CLAUDE.md §5-1-2 の規律「検査を書けるならスクリプトにする」に従い、
-    #     周期は散文ではなくこの検査が持つ。記録は 目次.md の「docs の棚卸し」節。
-    print(_since_last_inventory(toc))
+    #     周期は散文ではなくこの検査が持つ。記録は 棚卸しの記録.md（2026-12-25 までは目次.md の末尾）。
+    print(_since_last_inventory(text.get(LOG, '')))
     # ⭐ 外部の方針レビュー（/review-out）の経過日数も同じ週 1 の周期で出す（2026-11-28、ユーザー
     #   「定期的に gemini に研究の方針とそれに対する検証や行動が伴っているかを依頼するための仕組み」）。
     #   記録は docs/研究応用/方針/外部の方針レビュー記録.md。

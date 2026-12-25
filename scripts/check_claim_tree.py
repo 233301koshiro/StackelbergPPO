@@ -127,7 +127,7 @@ def main() -> int:
         found += 1
 
     if found:
-        print(f'\n候補 {found} 件。木を直したら draw.io で開いて保存し、コミットする。直さないと決めたものは理由を目次の棚卸しの記録に書く。')
+        print(f'\n候補 {found} 件。木を直したら draw.io で開いて保存し、コミットする。直さないと決めたものは理由を docs/リポジトリ説明/04_文書管理/棚卸しの記録.md に書く。')
         return 1
     print('✅ 木と本文のずれの候補は無い。')
     return 0
