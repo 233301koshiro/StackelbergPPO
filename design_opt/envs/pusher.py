@@ -280,6 +280,23 @@ class PusherEnv(MujocoEnv, utils.EzPickle):
                                   f'{self.cfg.reward_specs.get("tilt_max_deg")}°・残り {rest} step を距離 {-fill:.3f} で埋めた'
                                   f'（{self._tilt_fill_mode()}: ' + ('運び始めの距離' if self._tilt_fill_mode() == 'start' else 'こぼれた所の距離') + '）', flush=True)
                             self._tilt_said = True
+                # ⭐ 仕切りに触れたら話を終える（報酬の版 4、2026-12-30、系譜 9-380 の読み 94、ユーザー「いいよ」）: `+reward_specs.obstacle_touch_end=true`。
+                #   食い込みが 0 を超えた step で不達成として話を終え、残りの step を実行の段の最初の step の距離で埋める（上の
+                #   `tilt_spill_fill=start` と同じ規則。新しい係数は無い）。係数 10 の減点（版 3）では、上腕が上がるのを待つ損の方が大きく、
+                #   仕切りの角をかすめる動きが触れずに越える動きより高い点になっていた。⚠️ 既定（指定なし）では何もしない
+                if self.cfg.reward_specs.get('obstacle_touch_end', False):
+                    if self._touch_d0 is None:
+                        self._touch_d0 = float(reward_fwd_cube)
+                    if obstacle_pen > 0.0 and not termination:
+                        rest = max(0, int(self.cfg.done_condition.get('max_nsteps', 1000)) - int(self.control_nsteps))
+                        reward = reward + rest * self._touch_d0 * self.cfg.reward_specs.get('exec_reward_scale', 1.0)
+                        termination = True
+                        _info['touched'] = True
+                        self._touch_hit = True
+                        if not getattr(self, '_touch_said', False):
+                            print(f'[touch] ⭐ 仕切りに触れた（この worker で最初）: step {self.control_nsteps}・深さ {_info["obstacle_pen_m"] * 1000:.1f} mm・'
+                                  f'残り {rest} step を出発の距離 {-self._touch_d0:.3f} で埋めた', flush=True)
+                            self._touch_said = True
                 return ob, reward, termination, truncation, _info
             elif use_target:
                 # 純粋な target PBRS（目標座標のみ）
@@ -964,6 +981,23 @@ class PusherEnv(MujocoEnv, utils.EzPickle):
         self._tilt_d0 = None              # 運び始めの距離は、基準を取った後の最初の step で取る
         if not self._suction_enabled():
             self._tilt_set_ref()
+
+    # ⭐ 仕切りに触れたら話を終える（`obstacle_touch_end`、2026-12-30、系譜 9-380 の読み 94）: 話の始めに状態を戻し、触れた話を数える
+    def _touch_reset(self):
+        if not getattr(self, '_touch_announced', False):
+            if not float(self.cfg.reward_specs.get('obstacle_penalty_scale', 0.0)) > 0.0 or not self._obstacle_boxes:
+                raise ValueError('obstacle_touch_end は、仕切り（virtual_obstacles）と obstacle_penalty_scale > 0 が要る（食い込みを測らないので触れても終わらない）')
+            print('[touch] ⭐ 仕切りに触れたら不達成として話を終え、残りの step を出発の距離で埋める（obstacle_touch_end）', flush=True)
+            self._touch_announced = True
+            self._touch_n = [0, 0]
+        if getattr(self, '_touch_counted', False):
+            self._touch_n[0] += 1
+            self._touch_n[1] += int(self._touch_hit)
+            if self._touch_n[0] in (1, 10, 100) or self._touch_n[0] % 1000 == 0:
+                print(f'[touch] 触れた話 {self._touch_n[1]} / {self._touch_n[0]}', flush=True)
+        self._touch_hit = False
+        self._touch_counted = self.stage == 'execution'
+        self._touch_d0 = None
 
     def _suction_P(self):
         """吸着点の今の位置。止まった P（既定）ならそのまま、動く P なら P + v·t（t は実行の段の経過時間）。"""
@@ -1671,6 +1705,8 @@ class PusherEnv(MujocoEnv, utils.EzPickle):
             self._suction_prev_tip = np.asarray(self._arm_tip_pos, float).copy()
         if self.cfg.reward_specs.get('tilt_max_deg') is not None:
             self._tilt_reset()
+        if self.cfg.reward_specs.get('obstacle_touch_end', False):
+            self._touch_reset()
 
     def reset_robot(self):
         del self.robot

@@ -21,6 +21,9 @@ A から B へ旋回すると必ず x 軸を横切る。
   ⑪ 腕を上げていくと、既定の深さは 0.025 ＋ 半径で平らなまま、上端からの深さは減っていく（平らさを直したことの確かめ）
   ⭐ 2026-12-24（読み 89、減点の係数 10）:
   ⑫ `obstacle_penalty_scale=10` で、触れている姿勢から 1 step 進めた報酬の内訳が −10 × 深さ、info の深さは係数 1 と同じ（判定器が読む値は係数に依らない）
+  ⭐ 2026-12-30（読み 94、`obstacle_touch_end=true`。触れたら話を終える）:
+  ⑬ 触れた step で話が終わり、報酬は「その step の報酬 ＋ 残りの step × 最初の step の距離」。触れなければ終わらず、指定なしと同じ報酬。
+     次の話は最初の距離を取り直す。指定なしでは触れても終わらない。減点の係数が無いのに指定すると例外で止まる
 
     E="$(python3 -c 'import json;print(" ".join(f"{k}={v}" for k,v in json.load(open("single_run/smoke_armA90_p0/launch_env.json")).items()))')"
     env $E USE_CHOREONOID=1 OMP_NUM_THREADS=1 timeout -k 10 300 /choreonoid_ws/install/bin/choreonoid --no-window \\
@@ -252,6 +255,37 @@ def main():
         got[name] = (float(info['obstacle_pen_m']), float(info['reward_breakdown'][1]))
     ok['⑫'] = got['1'][0] > 0 and abs(got['1'][0] - got['10'][0]) < 1e-9 and abs(got['10'][1] + 10 * got['10'][0]) < 1e-9
     print(f'⑫ 係数 1: 深さ {got["1"][0]:.5f}・内訳 {got["1"][1]:.5f} / 係数 10: 深さ {got["10"][0]:.5f}・内訳 {got["10"][1]:.5f}（期待 深さは同じ・内訳は −10 × 深さ）', flush=True)
+    # ⑬ 触れたら話を終える（2026-12-30、読み 94）
+    b13 = {**b4, 'obstacle_depth': 'top', 'obstacle_penalty_scale': 10.0}
+    e_t, e_o = make_env({**b13, 'obstacle_touch_end': True}, '_touch'), make_env(dict(b13), '_notouch')
+    ok13, d0s = [], []
+    for ep, dyaw in enumerate((0.0, 0.3)):
+        q_s = np.array([Q_A[0] + dyaw, *Q_A[1:]])       # 話ごとに出発の旋回を変え、最初の距離が取り直されるかを見る
+        r1 = {}
+        for name, e in (('t', e_t), ('o', e_o)):
+            start(e)
+            put(e, q_s)
+            _, r, term, _, info = e.step(zero_act(e))
+            r1[name] = (float(r), bool(term), float(info['reward_breakdown'][0]), float(info['obstacle_pen_m']))
+        d0 = r1['t'][2]
+        d0s.append(d0)
+        r2 = {}
+        for name, e in (('t', e_t), ('o', e_o)):
+            put(e, q12)
+            _, r, term, _, info = e.step(zero_act(e))
+            r2[name] = (float(r), bool(term), bool(info.get('touched', False)), float(info['obstacle_pen_m']))
+        rest = int(e_t.cfg.done_condition.get('max_nsteps', 1000)) - int(e_t.control_nsteps)
+        exp = r2['o'][0] + rest * d0
+        ok13.append(r1['t'] == r1['o'] and not r1['t'][1] and r1['t'][3] == 0.0 and r2['t'][1] and r2['t'][2] and r2['t'][3] > 0
+                    and abs(r2['t'][0] - exp) < 1e-6 and not r2['o'][1] and not r2['o'][2])
+        print(f'   ⑬ 話 {ep}: 触れない step は指定なしと同じ {r1["t"] == r1["o"]}・触れた step（深さ {r2["t"][3]*1000:.1f} mm）で終わる {r2["t"][1]}（指定なし {r2["o"][1]}）・'
+              f'報酬 {r2["t"][0]:.3f}（期待 {exp:.3f} ＝ {r2["o"][0]:.3f} ＋ {rest} × {d0:.3f}）', flush=True)
+    try:
+        start(make_env({'virtual_obstacles': [w4], 'obstacle_touch_end': True}, '_bad')); bad = False
+    except ValueError as ex:
+        bad = 'obstacle_penalty_scale' in str(ex)
+    ok['⑬'] = all(ok13) and abs(d0s[0] - d0s[1]) > 0.01 and bad
+    print(f'⑬ 触れたら終える {ok13}・話ごとに最初の距離を取り直す {[round(-x, 3) for x in d0s]}・係数なしの指定は例外 {bad}', flush=True)
     print('判定 ' + ' '.join(f'{k}{"✅" if v else "❌"}' for k, v in sorted(ok.items())), flush=True)
 
 
