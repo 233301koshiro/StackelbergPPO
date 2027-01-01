@@ -114,7 +114,9 @@ class BodyGenAgent(AgentPPO):
         cfg = self.cfg
         self.tb_logger = SummaryWriter(cfg.tb_dir) if self.training else None
         self.logger = create_logger(os.path.join(cfg.log_dir, f'log_{"train" if self.training else "eval"}.txt'), file_handle=True)
-        self.best_rewards = -1000.0
+        # ⭐ Bug 141（2027-01-02 に直した）: 始まりが −1000 だと、点が一度も −1000 を超えない学習で best.p が保存されない。
+        #   −1000 を一度でも超えた run の最後の best は、この値によらず同じ
+        self.best_rewards = float('-inf')
         self.save_best_flag = False
         
     def setup_policy(self):
